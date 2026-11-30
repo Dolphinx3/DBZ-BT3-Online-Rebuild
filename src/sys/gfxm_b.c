@@ -31,6 +31,9 @@ extern GfxWaterStage *BtlStage_GetList90(void);
 void GfxWater_SetColor(s32 view, u8 r, u8 g, u8 b, s32 a);
 extern s32 BtlStage_GetWaterLevel(f32 *level);
 extern s32 Battle_IsSplitScreen(void);
+#ifdef PORT
+#include "port_view.h"
+#endif
 extern s32 DemoCam_IsActive(void);
 extern void Mtx_InverseRT(Mtx44 *dst, Mtx44 *src);
 extern f32 sqrtf(f32 x);
@@ -1115,7 +1118,11 @@ void GfxWater_Draw(void) {
     if (gBtlCam == NULL) {
         return;
     }
+#ifdef PORT
+    if ((Battle_IsSplitScreen() || PortView_IsSplitActive()) && !DemoCam_IsActive() && gBtlCam->view->unk280 != 0) {
+#else
     if (Battle_IsSplitScreen() && !DemoCam_IsActive() && gBtlCam->view->unk280 != 0) {
+#endif
         split = 1;
         views = 2;
     }

@@ -193,6 +193,9 @@ s32 Battle_Update(void) {
     s32 i;
     s32 singleView;
 
+#ifdef PORT
+    PortView_FrameLatch();
+#endif
     BtlChars_UpdateInput();
     BtlChars_UpdateMain();
     BtlScene_Update();

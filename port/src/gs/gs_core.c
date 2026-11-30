@@ -200,6 +200,10 @@ void Gs_StateKeep(void) {
     GsVu1_StateKeep(0);
 }
 
+static uint32_t sPageHash[512], sPageSeen[512];
+static uint8_t sPageValid[512];
+static void xfer_cache_reset(void);
+
 void Gs_StateBack(void) {
     extern void GsVu1_StateKeep(int restore);
     int i;
@@ -217,6 +221,8 @@ void Gs_StateBack(void) {
     for (i = 0; i < 512; i++) {
         gGsPageGen[i] = sKept.gen[i] != 0 ? sKept.gen[i] + sMoved : 0;
     }
+    memset(sPageValid, 0, sizeof(sPageValid));
+    xfer_cache_reset();
     GsVu1_StateKeep(1);
     if (sGpu) {
         extern void GsGpu_PagesMoved(uint32_t delta); /* gs_gpu.c */
@@ -227,9 +233,6 @@ void Gs_StateBack(void) {
 uint32_t Gs_VramRead(uint32_t bp, uint32_t bw, uint32_t psm, uint32_t x, uint32_t y) {
     return vram_rw(bp, bw, psm, x, y, 0, 0);
 }
-
-static uint32_t sPageHash[512], sPageSeen[512];
-static uint8_t sPageValid[512];
 
 /* A hash of one 8 KB page of GS memory, recomputed only after an upload touched the page. The GPU back end keys
    its texture cache on these, so a texture the game uploads again unchanged (it streams the stage's textures to
@@ -831,6 +834,10 @@ static uint32_t *sXferSwizPool;
 static uint32_t sXferSwizNextPage;
 static uint32_t sXferSwizNextSlot;
 
+static void xfer_cache_reset(void) {
+    memset(sXferLive, 0, sizeof(sXferLive));
+}
+
 static void transfer_data(const uint8_t *p, uint32_t bytes) {
     uint32_t dbp = (gs.bitbltbuf >> 32) & 0x3FFF, dbw = (gs.bitbltbuf >> 48) & 0x3F, dpsm = (gs.bitbltbuf >> 56) & 0x3F;
     uint32_t bits, total, i;
@@ -861,6 +868,18 @@ static void transfer_data(const uint8_t *p, uint32_t bytes) {
         !(dbp == 0 && dbw == 8 && bits == 32)) {
         uint32_t usedBytes = (uint32_t)(((uint64_t)total * bits + 7) / 8);
         uint32_t span = last - first + 1;
+        if ((dbp & 31) == 0 && gs.tx == 0 && gs.ty == 0 &&
+            (dpsm == 0x00 || dpsm == 0x02 || dpsm == 0x0A || dpsm == 0x13 || dpsm == 0x14)) {
+            uint32_t pw = (dpsm == 0x13 || dpsm == 0x14) ? 128u : 64u;
+            uint32_t ph = dpsm == 0x00 ? 32u : dpsm == 0x14 ? 128u : 64u;
+            if (gs.tw == bw * 64 && (gs.tw % pw) == 0 && (gs.th % ph) == 0) {
+                npages = (uint32_t)(((uint64_t)total * bits / 8) / 8192);
+                if (npages >= 1 && npages <= XFER_MAX_PAGES) {
+                    wholePages = 1;
+                    span = npages;
+                }
+            }
+        }
         if (span <= XFER_MAX_PAGES && usedBytes >= 256) {
             uint32_t slot = (dbp ^ (dpsm << 5) ^ (gs.tw << 2)) & (XFER_LIVE_SLOTS - 1);
             XferLiveSlot *ls = &sXferLive[slot];
@@ -883,50 +902,40 @@ static void transfer_data(const uint8_t *p, uint32_t bytes) {
                 }
             }
         }
-        if ((dbp & 31) == 0 && gs.tx == 0 && gs.ty == 0 &&
-            (dpsm == 0x00 || dpsm == 0x02 || dpsm == 0x0A || dpsm == 0x13 || dpsm == 0x14)) {
-            uint32_t pw = (dpsm == 0x13 || dpsm == 0x14) ? 128u : 64u;
-            uint32_t ph = dpsm == 0x00 ? 32u : dpsm == 0x14 ? 128u : 64u;
-            if (gs.tw == bw * 64 && (gs.tw % pw) == 0 && (gs.th % ph) == 0) {
-                npages = (uint32_t)(((uint64_t)total * bits / 8) / 8192);
-                if (npages >= 1 && npages <= XFER_MAX_PAGES) {
-                    if (!haveHash) {
-                        srcHash = xfer_hash(p, usedBytes);
-                        haveHash = 1;
+        if (wholePages) {
+            if (!haveHash) {
+                srcHash = xfer_hash(p, usedBytes);
+                haveHash = 1;
+            }
+            for (i = 0; i < XFER_SWIZ_SLOTS; i++) {
+                const XferSwizSlot *ss = &sXferSwiz[i];
+                if (ss->valid && ss->srcHash == srcHash && ss->bytes == usedBytes &&
+                    ss->dbw == dbw && ss->dpsm == dpsm && ss->tw == gs.tw && ss->th == gs.th &&
+                    ss->pageCount == npages) {
+                    uint32_t k;
+                    for (k = 0; k < npages; k++) {
+                        uint32_t pg = (first + k) & 511;
+                        memcpy(&sVram[pg * 2048], &sXferSwizPool[(ss->poolPage + k) * 2048], 8192);
+                        gGsPageGen[pg]++;
+                        sPageHash[pg] = ss->pageHash[k];
+                        sPageSeen[pg] = gGsPageGen[pg];
+                        sPageValid[pg] = 1;
                     }
-                    wholePages = 1;
-                    for (i = 0; i < XFER_SWIZ_SLOTS; i++) {
-                        const XferSwizSlot *ss = &sXferSwiz[i];
-                        if (ss->valid && ss->srcHash == srcHash && ss->bytes == usedBytes &&
-                            ss->dbw == dbw && ss->dpsm == dpsm && ss->tw == gs.tw && ss->th == gs.th &&
-                            ss->pageCount == npages) {
-                            uint32_t k;
-                            for (k = 0; k < npages; k++) {
-                                uint32_t pg = (first + k) & 511;
-                                memcpy(&sVram[pg * 2048], &sXferSwizPool[(ss->poolPage + k) * 2048], 8192);
-                                gGsPageGen[pg]++;
-                                sPageHash[pg] = ss->pageHash[k];
-                                sPageSeen[pg] = gGsPageGen[pg];
-                                sPageValid[pg] = 1;
-                            }
-                            gs.tpos = total;
-                            if (canCache) {
-                                uint32_t slot = (dbp ^ (dpsm << 5) ^ (gs.tw << 2)) & (XFER_LIVE_SLOTS - 1);
-                                XferLiveSlot *ls = &sXferLive[slot];
-                                uint32_t span = last - first + 1;
-                                ls->srcHash = srcHash;
-                                ls->dbp = dbp; ls->dbw = dbw; ls->dpsm = dpsm;
-                                ls->tx = gs.tx; ls->ty = gs.ty; ls->tw = gs.tw; ls->th = gs.th;
-                                ls->bytes = usedBytes;
-                                ls->firstPage = first; ls->pageCount = span;
-                                for (k = 0; k < span; k++) {
-                                    ls->pageGen[k] = gGsPageGen[(first + k) & 511];
-                                }
-                                ls->valid = 1;
-                            }
-                            return;
+                    gs.tpos = total;
+                    if (canCache) {
+                        uint32_t slot = (dbp ^ (dpsm << 5) ^ (gs.tw << 2)) & (XFER_LIVE_SLOTS - 1);
+                        XferLiveSlot *ls = &sXferLive[slot];
+                        ls->srcHash = srcHash;
+                        ls->dbp = dbp; ls->dbw = dbw; ls->dpsm = dpsm;
+                        ls->tx = gs.tx; ls->ty = gs.ty; ls->tw = gs.tw; ls->th = gs.th;
+                        ls->bytes = usedBytes;
+                        ls->firstPage = first; ls->pageCount = npages;
+                        for (k = 0; k < npages; k++) {
+                            ls->pageGen[k] = gGsPageGen[(first + k) & 511];
                         }
+                        ls->valid = 1;
                     }
+                    return;
                 }
             }
         }
@@ -1031,7 +1040,7 @@ static void transfer_data(const uint8_t *p, uint32_t bytes) {
     }
     if (canCache) {
         uint32_t usedBytes = (uint32_t)(((uint64_t)total * bits + 7) / 8);
-        uint32_t span = last - first + 1, k;
+        uint32_t span = wholePages ? npages : (last - first + 1), k;
         uint32_t slot = (dbp ^ (dpsm << 5) ^ (gs.tw << 2)) & (XFER_LIVE_SLOTS - 1);
         XferLiveSlot *ls = &sXferLive[slot];
         ls->srcHash = srcHash;

@@ -120,6 +120,7 @@ void StgPanBlur_Init(s32 cbp) {
 }
 
 #ifdef PORT
+#include "port_view.h"
 extern int Port_FxOff(int bit); /* port/src/gs/gs_draw.c: an effect switched off in the settings window */
 #endif
 
@@ -130,7 +131,26 @@ void StgPanBlur_Draw(void) {
 
     Gfx_AddDefaultEnv();
     Dma_AddZbuf(0xE0, 1);
+#ifdef PORT
+    if (!Battle_IsSplitScreen()) {
+        if (PortView_IsSplitActive()) {
+            gStgPanBlur->split = 1;
+            gStgPanBlur->view[0].x = 0;
+            gStgPanBlur->view[0].w = 0x100;
+            gStgPanBlur->view[1].x = 0x100;
+            gStgPanBlur->view[1].w = 0x100;
+        } else {
+            gStgPanBlur->split = 0;
+            gStgPanBlur->view[0].x = 0;
+            gStgPanBlur->view[0].w = 0x200;
+            gStgPanBlur->view[1].x = 0;
+            gStgPanBlur->view[1].w = 0x200;
+        }
+    }
+    if (Battle_IsSplitScreen() || PortView_IsSplitActive()) {
+#else
     if (Battle_IsSplitScreen()) {
+#endif
         if (!(Battle_GetWork()->flags & BATTLE_FLAG_PAUSE)) {
             on0 = StgPanBlur_UpdateView(&gStgPanBlur->view[0]);
             on1 = StgPanBlur_UpdateView(&gStgPanBlur->view[1]);

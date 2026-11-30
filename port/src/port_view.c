@@ -11,6 +11,7 @@ extern int Port_RepPlayActive(void);
 extern const char *Port_RepPlayName(int side);
 extern int Port_RepMySide(void);
 extern int Port_SplitGet(void);
+extern void Port_SplitSync(int on);
 extern int BattleReplay_IsActive(void);
 extern int BattleSide_GetControl(int side); /* 0: pad (humano), 2: CPU */
 extern int Battle_GetMode(void);
@@ -21,7 +22,11 @@ extern void Port_SettingSave(const char *name, int value);
 extern void Port_SettingsWrite(void);
 extern void Port_UiNotice(const char *text);
 
-static PortViewMode sCurrentMode = VIEW_MODE_P1;
+static int sPendingMode = VIEW_MODE_P1;
+static int sLatchedMode = VIEW_MODE_P1;
+static int sAllowLocal = -1;
+static int sShortcutOn = -1;
+static int sDefaultSplit = -1;
 
 static const char *side_player_name(int side) {
     const char *n = Port_NetName(side);
@@ -45,29 +50,50 @@ int Port_BattleIsRunning(void) {
 }
 
 int PortView_GetAllowLocal(void) {
-    return Port_Setting("view_split_local", 1) != 0;
+    int v = __atomic_load_n(&sAllowLocal, __ATOMIC_ACQUIRE);
+    if (v < 0) {
+        v = Port_Setting("view_split_local", 1) != 0 ? 1 : 0;
+        __atomic_store_n(&sAllowLocal, v, __ATOMIC_RELEASE);
+    }
+    return v;
 }
 
 void PortView_SetAllowLocal(int allow) {
-    Port_SettingSave("view_split_local", allow ? 1 : 0);
+    int v = allow ? 1 : 0;
+    __atomic_store_n(&sAllowLocal, v, __ATOMIC_RELEASE);
+    Port_SettingSave("view_split_local", v);
     Port_SettingsWrite();
 }
 
 int PortView_GetShortcutEnabled(void) {
-    return Port_Setting("view_shortcut_on", 1) != 0;
+    int v = __atomic_load_n(&sShortcutOn, __ATOMIC_ACQUIRE);
+    if (v < 0) {
+        v = Port_Setting("view_shortcut_on", 1) != 0 ? 1 : 0;
+        __atomic_store_n(&sShortcutOn, v, __ATOMIC_RELEASE);
+    }
+    return v;
 }
 
 void PortView_SetShortcutEnabled(int enabled) {
-    Port_SettingSave("view_shortcut_on", enabled ? 1 : 0);
+    int v = enabled ? 1 : 0;
+    __atomic_store_n(&sShortcutOn, v, __ATOMIC_RELEASE);
+    Port_SettingSave("view_shortcut_on", v);
     Port_SettingsWrite();
 }
 
 int PortView_GetDefaultSplit(void) {
-    return Port_Setting("view_split_default", 0) != 0;
+    int v = __atomic_load_n(&sDefaultSplit, __ATOMIC_ACQUIRE);
+    if (v < 0) {
+        v = Port_Setting("view_split_default", 0) != 0 ? 1 : 0;
+        __atomic_store_n(&sDefaultSplit, v, __ATOMIC_RELEASE);
+    }
+    return v;
 }
 
 void PortView_SetDefaultSplit(int split) {
-    Port_SettingSave("view_split_default", split ? 1 : 0);
+    int v = split ? 1 : 0;
+    __atomic_store_n(&sDefaultSplit, v, __ATOMIC_RELEASE);
+    Port_SettingSave("view_split_default", v);
     Port_SettingsWrite();
 }
 
@@ -126,47 +152,67 @@ void PortView_BattleReset(void) {
     PortViewRole role = PortView_GetRole();
     int defaultSplit = PortView_GetDefaultSplit();
     int isLocal = !Port_NetActive() && !BattleReplay_IsActive() && !Port_NetSpectating();
+    PortViewMode mode;
 
     /* Caso especial: Espectador online con BT3_SPEC_VIEWS o vista ya elegida */
     if (Port_NetSpectating() && getenv("BT3_SPEC_VIEWS") != NULL) {
+        PortView_FrameLatch();
         return;
     }
 
     /* Caso especial: Replays del port respetan su flag de inicio (rep_split / lado grabado) */
     if (Port_RepPlayActive()) {
         if (Port_SplitGet() || defaultSplit) {
-            sCurrentMode = VIEW_MODE_SPLIT;
+            mode = VIEW_MODE_SPLIT;
         } else {
-            sCurrentMode = Port_RepMySide() == 1 ? VIEW_MODE_P2 : VIEW_MODE_P1;
+            mode = Port_RepMySide() == 1 ? VIEW_MODE_P2 : VIEW_MODE_P1;
         }
+        __atomic_store_n(&sPendingMode, (int)mode, __ATOMIC_RELEASE);
+        sLatchedMode = (int)mode;
+        Port_SplitSync(mode == VIEW_MODE_SPLIT);
         return;
     }
 
     /* Caso especial: Local 1P vs 2P humano en la misma pantalla siempre inicia en Split */
     if (isLocal && BattleSide_GetControl(0) == 0 && BattleSide_GetControl(1) == 0) {
-        sCurrentMode = VIEW_MODE_SPLIT;
+        __atomic_store_n(&sPendingMode, (int)VIEW_MODE_SPLIT, __ATOMIC_RELEASE);
+        sLatchedMode = (int)VIEW_MODE_SPLIT;
         return;
     }
 
     if (defaultSplit && ((!isLocal) || PortView_GetAllowLocal())) {
-        sCurrentMode = VIEW_MODE_SPLIT;
+        mode = VIEW_MODE_SPLIT;
     } else {
-        sCurrentMode = (role == ROLE_ACTIVE_P2) ? VIEW_MODE_P2 : VIEW_MODE_P1;
+        mode = (role == ROLE_ACTIVE_P2) ? VIEW_MODE_P2 : VIEW_MODE_P1;
     }
-    sCurrentMode = sanitize_mode(sCurrentMode, role);
+    mode = sanitize_mode(mode, role);
+    __atomic_store_n(&sPendingMode, (int)mode, __ATOMIC_RELEASE);
+    sLatchedMode = (int)mode;
+}
+
+void PortView_FrameLatch(void) {
+    PortViewMode pending = (PortViewMode)__atomic_load_n(&sPendingMode, __ATOMIC_ACQUIRE);
+    PortViewMode mode = sanitize_mode(pending, PortView_GetRole());
+    sLatchedMode = (int)mode;
 }
 
 PortViewMode PortView_GetMode(void) {
-    return sanitize_mode(sCurrentMode, PortView_GetRole());
+    PortViewMode pending = (PortViewMode)__atomic_load_n(&sPendingMode, __ATOMIC_ACQUIRE);
+    return sanitize_mode(pending, PortView_GetRole());
 }
 
 void PortView_SetMode(PortViewMode mode) {
-    sCurrentMode = sanitize_mode(mode, PortView_GetRole());
+    PortViewMode next = sanitize_mode(mode, PortView_GetRole());
+    __atomic_store_n(&sPendingMode, (int)next, __ATOMIC_RELEASE);
+    if (Port_RepPlayActive()) {
+        Port_SplitSync(next == VIEW_MODE_SPLIT);
+    }
 }
 
 void PortView_CycleNext(void) {
     PortViewRole role = PortView_GetRole();
     PortViewMode cur = PortView_GetMode();
+    PortViewMode next = cur;
     int isLocal = !Port_NetActive() && !BattleReplay_IsActive() && !Port_NetSpectating();
     int allowSplit = (!isLocal) || PortView_GetAllowLocal();
 
@@ -180,8 +226,9 @@ void PortView_CycleNext(void) {
             Port_UiNotice("Pantalla dividida deshabilitada en combates locales");
             return;
         }
-        sCurrentMode = (cur == VIEW_MODE_P1) ? VIEW_MODE_SPLIT : VIEW_MODE_P1;
-        Port_UiNotice(sCurrentMode == VIEW_MODE_SPLIT ? "Vista: Pantalla Dividida" : "Vista: Camara Propia (P1)");
+        next = (cur == VIEW_MODE_P1) ? VIEW_MODE_SPLIT : VIEW_MODE_P1;
+        __atomic_store_n(&sPendingMode, (int)next, __ATOMIC_RELEASE);
+        Port_UiNotice(next == VIEW_MODE_SPLIT ? "Vista: Pantalla Dividida" : "Vista: Camara Propia (P1)");
         break;
 
     case ROLE_ACTIVE_P2:
@@ -189,19 +236,24 @@ void PortView_CycleNext(void) {
             Port_UiNotice("Pantalla dividida deshabilitada en combates locales");
             return;
         }
-        sCurrentMode = (cur == VIEW_MODE_P2) ? VIEW_MODE_SPLIT : VIEW_MODE_P2;
-        Port_UiNotice(sCurrentMode == VIEW_MODE_SPLIT ? "Vista: Pantalla Dividida" : "Vista: Camara Propia (P2)");
+        next = (cur == VIEW_MODE_P2) ? VIEW_MODE_SPLIT : VIEW_MODE_P2;
+        __atomic_store_n(&sPendingMode, (int)next, __ATOMIC_RELEASE);
+        Port_UiNotice(next == VIEW_MODE_SPLIT ? "Vista: Pantalla Dividida" : "Vista: Camara Propia (P2)");
         break;
 
     case ROLE_SPECTATOR:
         if (!allowSplit && isLocal) {
-            sCurrentMode = (cur == VIEW_MODE_P1) ? VIEW_MODE_P2 : VIEW_MODE_P1;
+            next = (cur == VIEW_MODE_P1) ? VIEW_MODE_P2 : VIEW_MODE_P1;
         } else {
-            sCurrentMode = (PortViewMode)((cur + 1) % 3);
+            next = (PortViewMode)((cur + 1) % 3);
         }
-        if (sCurrentMode == VIEW_MODE_P1) {
+        __atomic_store_n(&sPendingMode, (int)next, __ATOMIC_RELEASE);
+        if (Port_RepPlayActive()) {
+            Port_SplitSync(next == VIEW_MODE_SPLIT);
+        }
+        if (next == VIEW_MODE_P1) {
             Port_UiNotice(side_player_name(0)[0] != '\0' ? side_player_name(0) : "Vista: Jugador 1");
-        } else if (sCurrentMode == VIEW_MODE_P2) {
+        } else if (next == VIEW_MODE_P2) {
             Port_UiNotice(side_player_name(1)[0] != '\0' ? side_player_name(1) : "Vista: Jugador 2");
         } else {
             Port_UiNotice("Vista: Pantalla Dividida (Ambos)");
@@ -240,7 +292,7 @@ int PortView_GetOverride(void) {
     if (forced >= 0) {
         return forced & 1;
     }
-    PortViewMode mode = PortView_GetMode();
+    PortViewMode mode = (PortViewMode)sLatchedMode;
     if (mode == VIEW_MODE_SPLIT) {
         return -1; /* Split screen layout */
     }
@@ -248,5 +300,5 @@ int PortView_GetOverride(void) {
 }
 
 int PortView_IsSplitActive(void) {
-    return PortView_GetMode() == VIEW_MODE_SPLIT;
+    return (PortViewMode)sLatchedMode == VIEW_MODE_SPLIT;
 }

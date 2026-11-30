@@ -4992,12 +4992,12 @@ static void interp_cost(uint64_t ns) {
     if (getenv("BT3_INTERP_NOCAP") != NULL) {
         return;
     }
-    /* down when the pictures take more than 90% of the tick (the rest is the game's own work), up again when one
-       step more fits within 85% of the tick */
-    while (sInterpCap > 1 && sInterpCostNs * (uint64_t)sInterpCap > 33366700ull * 9 / 10) {
+    /* down when the pictures take more than 85% of the tick (leaving room for game logic/DMA), up again when one
+       step more fits within 70% of the tick (clean hysteresis) */
+    while (sInterpCap > 1 && sInterpCostNs * (uint64_t)sInterpCap > 33366700ull * 85 / 100) {
         sInterpCap /= 2;
     }
-    if (sInterpCap < 8 && sInterpCostNs * (uint64_t)sInterpCap * 2 < 33366700ull * 85 / 100) {
+    if (sInterpCap == was && sInterpCap < 8 && sInterpCostNs * (uint64_t)sInterpCap * 2 < 33366700ull * 70 / 100) {
         sInterpCap *= 2;
     }
     if (sInterpCap < was && sInterpCap < interp_steps() && !said) {
@@ -5202,11 +5202,13 @@ void GsDraw_FrameSkipSet(int on) {
 
 static void skip_decide(void) {
     extern int Port_PaceBehindUs(void);        /* plat_stub.c */
+    extern int Port_NetActive(void);           /* net.c */
     extern volatile int gPortNetWindowClose;   /* (any picture the settings or online window waits for is shown) */
     extern int gPortOverlayOpen;
     int behind = Port_PaceBehindUs();
+    int limitUs = Port_NetActive() ? (int)(Port_BlankNs() / 1000ull) : (int)(Port_BlankNs() * 3 / 2 / 1000ull);
     int skip = GsDraw_FrameSkip() && getenv("BT3_UNCAPPED") == NULL && getenv("BT3_SHOT") == NULL && !gPortOverlayOpen &&
-               behind > (int)(Port_BlankNs() * 3 / 2 / 1000ull) && sSkipRun < 4;
+               behind > limitUs && sSkipRun < 4;
 
     if (getenv("BT3_SKIP_FORCE") != NULL) { /* testing: every other tick is left out, whatever the clock says */
         skip = sSkipRun == 0;

@@ -505,14 +505,18 @@ int Port_RepSpeedMilli(void) {
    else's fight depends on it, and the replay's own result can differ only where a double KO is decided by that generator): never
    in a live match, online or not. */
 int Port_SplitWanted(void) {
-    return Port_RepPlayActive() && (sSplit || PortView_IsSplitActive());
+    return Port_RepPlayActive() && (PortView_IsSplitActive());
+}
+void Port_SplitSync(int on) {
+    __atomic_store_n(&sSplit, on != 0 ? 1 : 0, __ATOMIC_RELEASE);
 }
 void Port_SplitSet(int on) {
-    sSplit = on != 0;
-    PortView_SetMode(sSplit ? VIEW_MODE_SPLIT : (Port_RepMySide() == 1 ? VIEW_MODE_P2 : VIEW_MODE_P1));
+    int v = on != 0 ? 1 : 0;
+    __atomic_store_n(&sSplit, v, __ATOMIC_RELEASE);
+    PortView_SetMode(v ? VIEW_MODE_SPLIT : (Port_RepMySide() == 1 ? VIEW_MODE_P2 : VIEW_MODE_P1));
 }
 int Port_SplitGet(void) {
-    return Port_RepPlayActive() ? (sSplit || PortView_IsSplitActive()) : 0;
+    return Port_RepPlayActive() ? __atomic_load_n(&sSplit, __ATOMIC_ACQUIRE) : 0;
 }
 /* The pad's L1 + L2 + R1 + R2 held together (the order does not matter) toggles it, if the player asked for that shortcut. */
 void Port_SplitKeys(unsigned held) {
@@ -522,7 +526,6 @@ void Port_SplitKeys(unsigned held) {
 
     if (now && !was && Port_RepPlayActive() && Port_Setting("rep_split_key", 1) != 0) {
         PortView_CycleNext();
-        sSplit = PortView_IsSplitActive();
     }
     was = now;
 }

@@ -756,10 +756,13 @@ void ObjShadow_Draw(ObjMdlObj *obj, ObjShadowCam *view) {
             {
                 extern Gfx gGfx;
                 static ObjMdlObj *sLastBuiltObj;
+                static void *sLastBuiltPkt;
                 static s32 sLastBuiltFrame = -1;
-                if (sLastBuiltObj != obj || sLastBuiltFrame != gGfx.frame) {
-                    ObjShadow_BuildPacket(work->pkt[work->flip], sh->count, sh->tris, (f32 *)&color);
+                void *pkt = work->pkt[work->flip];
+                if (sLastBuiltObj != obj || sLastBuiltPkt != pkt || sLastBuiltFrame != gGfx.frame) {
+                    ObjShadow_BuildPacket(pkt, sh->count, sh->tris, (f32 *)&color);
                     sLastBuiltObj = obj;
+                    sLastBuiltPkt = pkt;
                     sLastBuiltFrame = gGfx.frame;
                 }
             }

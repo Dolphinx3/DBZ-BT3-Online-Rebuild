@@ -19,6 +19,7 @@ typedef enum {
 
 /* Inicializacion y consulta de estado */
 void PortView_BattleReset(void);
+void PortView_FrameLatch(void);      /* fija el modo pendiente al inicio de cada frame en el hilo de juego */
 PortViewRole PortView_GetRole(void);
 PortViewMode PortView_GetMode(void);
 void PortView_SetMode(PortViewMode mode);

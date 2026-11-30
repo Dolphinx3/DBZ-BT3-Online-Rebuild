@@ -190,6 +190,17 @@ def take_fonts(out, lic):
             if p.name == "LICENSE":
                 shutil.copy2(p, lic / f"{p.parent.name}-fonts.txt")
 
+def take_title_art(out):
+    src = ROOT / "title_art"
+    if not src.is_dir():
+        return
+    dst = out / "title_art"
+    dst.mkdir(exist_ok=True)
+    for f in sorted(src.iterdir()):
+        if f.is_file():
+            shutil.copy2(f, dst / f.name)
+
+
 def take_example_mods(out):
     """The example script mods (port/examples/mods) into mods/, each in its own folder. A mod starts switched off, so
     they change nothing until the player switches one on in F1 > Mods. (The automatic update leaves mods/ alone: a
@@ -273,6 +284,7 @@ def main_win():
         (out / kind).mkdir()
         (out / kind / "README.txt").write_text(note.replace("\n", "\r\n"))
     take_example_mods(out)
+    take_title_art(out)
     (lic / "sdl3.txt").write_text("SDL3 (SDL3.dll) is distributed under the zlib license: https://www.libsdl.org/license.php\n")
     for f in (out / "Tenkaichi3Decomp.exe", out / "Tenkaichi3Decomp-setup.exe"):
         subprocess.run([toolchain.PREFIX + "strip", "--strip-debug", str(f)], check=False)
@@ -359,6 +371,7 @@ def main_mac():
         (out / kind).mkdir()
         (out / kind / "README.txt").write_text(note)
     take_example_mods(out)
+    take_title_art(out)
     (lic / "sdl3.txt").write_text("SDL3 (lib/libSDL3.0.dylib) is distributed under the zlib license: https://www.libsdl.org/license.php\n")
     if zpath.exists():
         zpath.unlink()
@@ -414,6 +427,7 @@ def main():
         (OUT / kind).mkdir()
         (OUT / kind / "README.txt").write_text(note)
     take_example_mods(OUT)
+    take_title_art(OUT)
     (lic / "sdl3.txt").write_text("SDL3 (lib/libSDL3.so.0) is distributed under the zlib license: https://www.libsdl.org/license.php\n")
     for f in (OUT / "Tenkaichi3Decomp", OUT / "Tenkaichi3Decomp-setup"):
         subprocess.run(["strip", "--strip-debug", str(f)], check=False)  # the symbol names stay (crash reports use them)

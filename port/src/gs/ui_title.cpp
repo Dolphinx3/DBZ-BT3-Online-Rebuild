@@ -29,8 +29,9 @@ static int sLoadedKeyMode  = -1;
 static int sLoadedKeyTol   = -1;
 
 static int sPrevState      = -1;
+static bool sWasActive     = false;
 static float sFlashAlpha   = 0.0f;
-static float sFadeAlpha    = 1.0f;
+static float sBlackCover   = 1.0f;
 static double sLastTick    = 0.0;
 
 static void release_tex(TitleTex &t) {
@@ -204,8 +205,9 @@ void UiTitle_Draw(void) {
     PortTitleState st;
     PortTitle_Read(&st);
     if (!st.active) {
-        sPrevState = -1;
-        sFadeAlpha = 1.0f;
+        sPrevState  = -1;
+        sWasActive  = false;
+        sBlackCover = 1.0f;
         return;
     }
 
@@ -220,6 +222,11 @@ void UiTitle_Draw(void) {
     if (dt < 0.0f || dt > 0.1f) dt = 0.016f;
     sLastTick = nowSec;
 
+    if (!sWasActive) {
+        sWasActive  = true;
+        sBlackCover = 1.0f; // smooth fade-in from solid black (never flashes old PS2 title!)
+    }
+
     if (sPrevState == 1 && st.state == 2) {
         sFlashAlpha = 0.85f;
     }
@@ -230,10 +237,12 @@ void UiTitle_Draw(void) {
         if (sFlashAlpha < 0.0f) sFlashAlpha = 0.0f;
     }
     if (st.fading) {
-        sFadeAlpha -= dt * 3.0f;
-        if (sFadeAlpha < 0.0f) sFadeAlpha = 0.0f;
-    } else {
-        sFadeAlpha = 1.0f;
+        // Fade to solid black ON TOP of our 100%-opaque GT menu so old PS2 menu NEVER peeks through!
+        sBlackCover += dt * 3.2f;
+        if (sBlackCover > 1.0f) sBlackCover = 1.0f;
+    } else if (sBlackCover > 0.0f) {
+        sBlackCover -= dt * 2.8f;
+        if (sBlackCover < 0.0f) sBlackCover = 0.0f;
     }
 
     ImGuiIO &io = ImGui::GetIO();
@@ -243,7 +252,7 @@ void UiTitle_Draw(void) {
 
     float u = H / 720.0f;
     if (u < 0.65f) u = 0.65f;
-    float A = sFadeAlpha;
+    float A = 1.0f;
 
     ImGui::SetNextWindowPos(ImVec2(0.0f, 0.0f), ImGuiCond_Always);
     ImGui::SetNextWindowSize(ImVec2(W, H), ImGuiCond_Always);
@@ -458,6 +467,11 @@ void UiTitle_Draw(void) {
     // 14. Cinematic Ki Impact Flash on START
     if (sFlashAlpha > 0.01f) {
         dl->AddRectFilled(ImVec2(0, 0), ImVec2(W, H), col_a(255, 235, 160, sFlashAlpha * 0.55f));
+    }
+
+    // 15. Smooth Black Curtain on Enter (1 -> 0) and Exit (0 -> 1) so classic PS2 title never flashes through
+    if (sBlackCover > 0.005f) {
+        dl->AddRectFilled(ImVec2(0, 0), ImVec2(W, H), col_a(0, 0, 0, sBlackCover));
     }
 
     ImGui::End();

@@ -373,6 +373,9 @@ s32 Title_Run(s32 section) {
         }
     }
     ColorFade_StartIn(0, 0, 0, 0x14);
+#ifdef PORT
+    PortTitle_Sync(1, 0, gTitle->cursor, gTitle->itemCount, 0);
+#endif
     for (;;) {
         Gfx_BeginFrame();
         Pad_Update();

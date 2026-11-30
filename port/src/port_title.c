@@ -117,7 +117,7 @@ void PortTitle_SetFps(int fps) {
 int PortTitle_GetScale(void) {
     int v = __atomic_load_n(&sScale, __ATOMIC_ACQUIRE);
     if (v < 0) {
-        v = clamp_i(Port_Setting("title_scale", 100), 30, 220);
+        v = clamp_i(Port_Setting("title_scale", 134), 30, 220);
         __atomic_store_n(&sScale, v, __ATOMIC_RELEASE);
     }
     return v;
@@ -132,7 +132,7 @@ void PortTitle_SetScale(int scale) {
 int PortTitle_GetOffX(void) {
     int v = __atomic_load_n(&sOffX, __ATOMIC_ACQUIRE);
     if (v == -999) {
-        v = clamp_i(Port_Setting("title_off_x", 0), -45, 45);
+        v = clamp_i(Port_Setting("title_off_x", 7), -45, 45);
         __atomic_store_n(&sOffX, v, __ATOMIC_RELEASE);
     }
     return v;
@@ -147,7 +147,7 @@ void PortTitle_SetOffX(int offX) {
 int PortTitle_GetOffY(void) {
     int v = __atomic_load_n(&sOffY, __ATOMIC_ACQUIRE);
     if (v == -999) {
-        v = clamp_i(Port_Setting("title_off_y", 0), -35, 35);
+        v = clamp_i(Port_Setting("title_off_y", 35), -35, 35);
         __atomic_store_n(&sOffY, v, __ATOMIC_RELEASE);
     }
     return v;
@@ -162,7 +162,7 @@ void PortTitle_SetOffY(int offY) {
 int PortTitle_GetFlipX(void) {
     int v = __atomic_load_n(&sFlipX, __ATOMIC_ACQUIRE);
     if (v < 0) {
-        v = Port_Setting("title_flip_x", 0) != 0 ? 1 : 0;
+        v = Port_Setting("title_flip_x", 1) != 0 ? 1 : 0;
         __atomic_store_n(&sFlipX, v, __ATOMIC_RELEASE);
     }
     return v;

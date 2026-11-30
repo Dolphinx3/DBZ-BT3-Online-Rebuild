@@ -120,6 +120,8 @@ extern "C" void Port_UiNotice(const char *text);
 static void spec_view_next(void);               // watching a match: the next view (player 1, player 2, both)
 void ModsUi_Tab(void);                          // gs/mods_ui.cpp: the settings window's Mods tab
 void ModsUi_Draw(void);                         // ... the script mods' shapes over the picture
+void UiTitle_Draw(void);                        // ui_title.cpp: optional AAA+ GT Title Screen overlay
+void UiTitle_DrawSettings(void);                // ui_title.cpp: F1 settings section for GT Title Screen
 extern "C" int Mods_HudActive(void);            // gs/mods.c: they drew something at the last blank
 static const char *spec_view_name(int view);
 static int sForceTab = -1;                     // BT3_UI_OPEN=<tab>: open at start on that tab (testing)
@@ -1597,6 +1599,7 @@ static void video_tab(PortVideo &v) {
             }
         }
     }
+    UiTitle_DrawSettings();
     ImGui::Spacing();
     if (v.texPackCount > 0) {
         bool on = v.texPack != 0;
@@ -1915,6 +1918,21 @@ static bool wall_load(const char *path) {
     sWallAspect = h > 0 ? (float)w / (float)h : 1.0f;
     snprintf(sWallPath, sizeof(sWallPath), "%s", path);
     return true;
+}
+
+ImTextureID Ui_UploadRgbaTex(uint8_t *pix, int w, int h) {
+    if (pix == NULL || w <= 0 || h <= 0) {
+        free(pix);
+        return 0;
+    }
+    SDL_GPUTexture *tex = make_strip(pix, (size_t)w * (size_t)h * 4, (uint32_t)w, (uint32_t)h, 1);
+    return (ImTextureID)(uintptr_t)tex;
+}
+
+void Ui_ReleaseRgbaTex(ImTextureID id) {
+    if (id != 0 && !sGL && sDevice != NULL) {
+        SDL_ReleaseGPUTexture(sDevice, (SDL_GPUTexture *)(uintptr_t)id);
+    }
 }
 
 static void wall_save_path(const char *path) {
@@ -4412,6 +4430,7 @@ static bool frame_build(void) {
         bars_draw();
     }
     ModsUi_Draw(); // (the script mods' shapes over the picture: gs/mods_ui.cpp)
+    UiTitle_Draw(); // (optional AAA+ GT Title Screen overlay: gs/ui_title.cpp)
     if (sOpen) {
         if (sNet) {
             build_net();

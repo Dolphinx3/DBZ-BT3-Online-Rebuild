@@ -2,6 +2,7 @@
 #include "menu/menu_a.h"
 #include "sys/pad.h"
 #ifdef PORT
+#include "port_title.h"
 extern void Port_MenuPage(int screen); /* port/src/gs_marker.c: widescreen menus */
 extern void Port_MenuFill(int on);
 #endif
@@ -382,6 +383,10 @@ s32 Title_Run(s32 section) {
         }
         Title_Draw();
         gTitle->mcState = McFlow_Update();
+#ifdef PORT
+        PortTitle_Sync(gTitle->mcState == 0 ? 1 : 0, gTitle->state, gTitle->cursor, gTitle->itemCount,
+                       (gTitle->flags & TITLE_LEAVING) != 0 || ColorFade_IsFadingOut() ? 1 : 0);
+#endif
         ColorFade_Draw();
         Gfx_EndFrame(1);
         Dma_Flush();
@@ -405,6 +410,9 @@ s32 Title_Run(s32 section) {
             Title_Input(&result);
         }
     }
+#ifdef PORT
+    PortTitle_Sync(0, 0, 0, 0, 0);
+#endif
     if (result == 0) {
         gProgress->flags |= MPROG_SAVE_LOADED;
     }

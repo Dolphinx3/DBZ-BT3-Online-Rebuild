@@ -6,15 +6,17 @@ extern "C" {
 #endif
 
 typedef struct PortTitleState {
-    int active;     /* 1 while Title_Run's interactive loop is running and mcState == 0 */
-    int state;      /* 0: intro, 1: PRESS START, 2: NEW GAME / CONTINUE menu */
-    int cursor;     /* 0: NUEVA PARTIDA, 1: CONTINUAR */
-    int itemCount;  /* 1: only New Game, 2: New Game + Continue */
-    int fading;     /* 1 while fading out / leaving title screen */
+    int active;       /* 1 while Title_Run's interactive loop is running and mcState == 0 */
+    int state;        /* 0: intro, 1: PRESS START, 2: NEW GAME / CONTINUE menu */
+    int cursor;       /* 0: NUEVA PARTIDA, 1: CONTINUAR */
+    int itemCount;    /* 1: only New Game, 2: New Game + Continue */
+    int fading;       /* 1 while fading out / leaving title screen */
+    int scene3dReady; /* 1 when real 3D ChrView scene & fighter model are visible */
+    int activeChara;  /* current 3D GT character slot (0..7) shown on screen */
 } PortTitleState;
 
 /* Called from src/menu/menu_a_c.c (game thread) — presentation only, never touches game state/RNG. */
-void PortTitle_Sync(int active, int state, int cursor, int itemCount, int fading);
+void PortTitle_Sync(int active, int state, int cursor, int itemCount, int fading, int scene3dReady, int activeChara);
 
 /* Called from port/src/gs/ui_title.cpp (render thread) to read the latest atomic snapshot. */
 void PortTitle_Read(PortTitleState *out);
@@ -22,6 +24,11 @@ void PortTitle_Read(PortTitleState *out);
 /* Settings (saved in settings.ini and toggled live in F1 menu) */
 int  PortTitle_GetEnabled(void);
 void PortTitle_SetEnabled(int on);
+
+int  PortTitle_GetMode3D(void);      /* 1: Real 3D Game Models (ChrView), 0: 16-frame Sprite Sheet */
+void PortTitle_SetMode3D(int on);
+int  PortTitle_GetCharaIdx(void);    /* 0: Auto-Rotate GT, 1..8: specific GT fighter */
+void PortTitle_SetCharaIdx(int idx);
 
 int  PortTitle_GetKeyMode(void);     /* 0: Green Screen + Despill, 1: White/Solid Flood-Fill, 2: None */
 void PortTitle_SetKeyMode(int mode);

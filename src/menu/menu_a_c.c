@@ -3,8 +3,14 @@
 #include "sys/pad.h"
 #ifdef PORT
 #include "port_title.h"
+#include "battle/view_a.h"
+#include "battle/orbit_cam.h"
+extern void Job_Run(void);
 extern void Port_MenuPage(int screen); /* port/src/gs_marker.c: widescreen menus */
 extern void Port_MenuFill(int on);
+extern void Port_MenuScene3D(int on);  /* port/src/headless.c: true widescreen 3D scene */
+extern f32 sinf(f32 x);
+extern f32 cosf(f32 x);
 #endif
 
 /* The screen's work (overlay .data, 0x3B0EB8). */
@@ -374,8 +380,130 @@ s32 Title_Run(s32 section) {
     }
     ColorFade_StartIn(0, 0, 0, 0x14);
 #ifdef PORT
-    PortTitle_Sync(1, 0, gTitle->cursor, gTitle->itemCount, 0);
-#endif
+    {
+        static const s32 kGtCharas[8] = {54, 10, 38, 147, 142, 144, 145, 7};
+        s32 chrViewInited = 0;
+        s32 activeSlot = 0;
+        s32 loadedSlot = -1;
+        s32 rotFrames = 0;
+        s32 camCaptured = 0;
+        f32 camT = 0.0f;
+        f32 baseTargetY = 1.1f;
+        f32 baseDist = 4.2f;
+        f32 curZoom = 1.0f;
+        f32 curYawBias = 0.0f;
+        s32 initCharaSetting = PortTitle_GetCharaIdx();
+
+        if (initCharaSetting >= 1 && initCharaSetting <= 8) {
+            activeSlot = initCharaSetting - 1;
+        }
+        PortTitle_Sync(1, 0, gTitle->cursor, gTitle->itemCount, 0, 0, activeSlot);
+        for (;;) {
+            s32 want3d = !Port_NetFixedStart() && PortTitle_GetEnabled() && PortTitle_GetMode3D();
+            s32 wantChara = PortTitle_GetCharaIdx();
+
+            if (want3d && !chrViewInited) {
+                ChrView_Init();
+                OrbitCam_SetPadLocked(1);
+                chrViewInited = 1;
+                loadedSlot = -1;
+                camCaptured = 0;
+                rotFrames = 0;
+            }
+            if (want3d && chrViewInited) {
+                if (wantChara >= 1 && wantChara <= 8) {
+                    activeSlot = wantChara - 1;
+                    rotFrames = 0;
+                } else if (ChrView_IsVisible() && !ChrView_IsLoading()) {
+                    if (++rotFrames >= 1080) { /* auto-rotate GT hero every ~18 seconds at 60 Hz */
+                        rotFrames = 0;
+                        activeSlot = (activeSlot + 1) % 8;
+                    }
+                }
+                if (loadedSlot != activeSlot && !ChrView_IsLoading()) {
+                    ChrView_Show(kGtCharas[activeSlot], 0, 0);
+                    loadedSlot = activeSlot;
+                    camCaptured = 0;
+                }
+                Job_Run();
+            }
+
+            Gfx_BeginFrame();
+            Pad_Update();
+            Snd_Update();
+            ColorFade_Update();
+            if (!(gProgress->flags & MPROG_FREEZE)) {
+                Title_Update();
+            }
+            if (want3d && chrViewInited && gTitle->mcState == 0) {
+                Port_MenuScene3D(1);
+                if (ChrView_IsVisible()) {
+                    f32 wantZoom = (gTitle->state >= 2) ? 0.87f : 1.0f;
+                    f32 wantYaw  = (gTitle->state >= 2 && gTitle->cursor == 1) ? 0.24f : 0.0f;
+                    f32 yaw, pitch, dist;
+
+                    if (!camCaptured) {
+                        Vec4 tgt;
+                        OrbitCam_GetTarget(&tgt);
+                        baseTargetY = tgt.y;
+                        baseDist = OrbitCam_GetDist();
+                        if (baseDist < 1.5f) {
+                            baseDist = 4.2f;
+                        }
+                        OrbitCam_SetPadLocked(1);
+                        OrbitCam_SetDistRange(1.0f, 120.0f);
+                        camCaptured = 1;
+                    }
+                    camT += 0.0166667f;
+                    curZoom += (wantZoom - curZoom) * 0.06f;
+                    curYawBias += (wantYaw - curYawBias) * 0.07f;
+                    yaw = 3.14159265f - 0.26f + sinf(camT * 0.42f) * 0.24f + curYawBias;
+                    pitch = -0.10f + cosf(camT * 0.30f) * 0.04f;
+                    dist = baseDist * curZoom;
+                    OrbitCam_SetTarget(-baseDist * 0.14f, baseTargetY, 0.0f);
+                    OrbitCam_SetAngles(pitch, yaw, 0.0f);
+                    OrbitCam_SetDist(dist);
+                }
+                ChrView_Update();
+            } else {
+                Port_MenuScene3D(0);
+                Title_Draw();
+            }
+            gTitle->mcState = McFlow_Update();
+            PortTitle_Sync(gTitle->mcState == 0 ? 1 : 0, gTitle->state, gTitle->cursor, gTitle->itemCount,
+                           (gTitle->flags & TITLE_LEAVING) != 0 || ColorFade_IsFadingOut() ? 1 : 0,
+                           (want3d && chrViewInited && ChrView_IsVisible()) ? 1 : 0,
+                           activeSlot);
+            ColorFade_Draw();
+            Gfx_EndFrame(1);
+            Dma_Flush();
+            File_Stub264D90();
+            if (gProgress->flags & MPROG_FREEZE) {
+                continue;
+            }
+            if (ColorFade_IsFadingOut()) {
+                Voice_FadeOutStep(0);
+                Bgm_FadeOutStep();
+                continue;
+            }
+            if (ColorFade_IsOutDone()) {
+                break;
+            }
+            if (gTitle->flags & TITLE_LEAVING) {
+                if (--gTitle->timer == -1) {
+                    ColorFade_StartOut(0, 0, 0, 0x14);
+                }
+            } else if (gTitle->mcState == 0) {
+                Title_Input(&result);
+            }
+        }
+        PortTitle_Sync(0, 0, 0, 0, 0, 0, 0);
+        if (chrViewInited) {
+            Port_MenuScene3D(0);
+            ChrView_Term();
+        }
+    }
+#else
     for (;;) {
         Gfx_BeginFrame();
         Pad_Update();
@@ -386,10 +514,6 @@ s32 Title_Run(s32 section) {
         }
         Title_Draw();
         gTitle->mcState = McFlow_Update();
-#ifdef PORT
-        PortTitle_Sync(gTitle->mcState == 0 ? 1 : 0, gTitle->state, gTitle->cursor, gTitle->itemCount,
-                       (gTitle->flags & TITLE_LEAVING) != 0 || ColorFade_IsFadingOut() ? 1 : 0);
-#endif
         ColorFade_Draw();
         Gfx_EndFrame(1);
         Dma_Flush();
@@ -413,8 +537,6 @@ s32 Title_Run(s32 section) {
             Title_Input(&result);
         }
     }
-#ifdef PORT
-    PortTitle_Sync(0, 0, 0, 0, 0);
 #endif
     if (result == 0) {
         gProgress->flags |= MPROG_SAVE_LOADED;

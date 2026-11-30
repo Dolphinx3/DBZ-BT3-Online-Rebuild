@@ -4,35 +4,42 @@ extern int Port_Setting(const char *name, int def);
 extern void Port_SettingSave(const char *name, int value);
 extern void Port_SettingsWrite(void);
 
-/* Packed atomic snapshot: bit0 active, bits1..2 state, bit3 cursor, bits4..5 itemCount, bit6 fading */
+/* Packed atomic snapshot:
+   bit0 active, bits1..2 state, bit3 cursor, bits4..5 itemCount, bit6 fading, bit7 scene3dReady, bits8..11 activeChara */
 static int sTitlePacked = 0;
 
-static int sEnabled = -1;
-static int sKeyMode = -1;
-static int sKeyTol  = -1;
-static int sGrid    = -1;
-static int sFps     = -1;
-static int sScale   = -1;
-static int sOffX    = -999;
-static int sOffY    = -999;
-static int sFlipX   = -1;
+static int sEnabled  = -1;
+static int sMode3D   = -1;
+static int sCharaIdx = -1;
+static int sKeyMode  = -1;
+static int sKeyTol   = -1;
+static int sGrid     = -1;
+static int sFps      = -1;
+static int sScale    = -1;
+static int sOffX     = -999;
+static int sOffY     = -999;
+static int sFlipX    = -1;
 
-void PortTitle_Sync(int active, int state, int cursor, int itemCount, int fading) {
+void PortTitle_Sync(int active, int state, int cursor, int itemCount, int fading, int scene3dReady, int activeChara) {
     int p = (active ? 1 : 0) |
             ((state & 3) << 1) |
             ((cursor ? 1 : 0) << 3) |
             ((itemCount & 3) << 4) |
-            ((fading ? 1 : 0) << 6);
+            ((fading ? 1 : 0) << 6) |
+            ((scene3dReady ? 1 : 0) << 7) |
+            ((activeChara & 15) << 8);
     __atomic_store_n(&sTitlePacked, p, __ATOMIC_RELEASE);
 }
 
 void PortTitle_Read(PortTitleState *out) {
     int p = __atomic_load_n(&sTitlePacked, __ATOMIC_ACQUIRE);
-    out->active    = (p & 1) != 0;
-    out->state     = (p >> 1) & 3;
-    out->cursor    = (p >> 3) & 1;
-    out->itemCount = (p >> 4) & 3;
-    out->fading    = (p >> 6) & 1;
+    out->active       = (p & 1) != 0;
+    out->state        = (p >> 1) & 3;
+    out->cursor       = (p >> 3) & 1;
+    out->itemCount    = (p >> 4) & 3;
+    out->fading       = (p >> 6) & 1;
+    out->scene3dReady = (p >> 7) & 1;
+    out->activeChara  = (p >> 8) & 15;
 }
 
 static int clamp_i(int v, int lo, int hi) {
@@ -51,6 +58,36 @@ void PortTitle_SetEnabled(int on) {
     int v = on ? 1 : 0;
     __atomic_store_n(&sEnabled, v, __ATOMIC_RELEASE);
     Port_SettingSave("title_gt_on", v);
+    Port_SettingsWrite();
+}
+
+int PortTitle_GetMode3D(void) {
+    int v = __atomic_load_n(&sMode3D, __ATOMIC_ACQUIRE);
+    if (v < 0) {
+        v = Port_Setting("title_gt_3d", 1) != 0 ? 1 : 0;
+        __atomic_store_n(&sMode3D, v, __ATOMIC_RELEASE);
+    }
+    return v;
+}
+void PortTitle_SetMode3D(int on) {
+    int v = on ? 1 : 0;
+    __atomic_store_n(&sMode3D, v, __ATOMIC_RELEASE);
+    Port_SettingSave("title_gt_3d", v);
+    Port_SettingsWrite();
+}
+
+int PortTitle_GetCharaIdx(void) {
+    int v = __atomic_load_n(&sCharaIdx, __ATOMIC_ACQUIRE);
+    if (v < 0) {
+        v = clamp_i(Port_Setting("title_gt_chara", 0), 0, 8);
+        __atomic_store_n(&sCharaIdx, v, __ATOMIC_RELEASE);
+    }
+    return v;
+}
+void PortTitle_SetCharaIdx(int idx) {
+    int v = clamp_i(idx, 0, 8);
+    __atomic_store_n(&sCharaIdx, v, __ATOMIC_RELEASE);
+    Port_SettingSave("title_gt_chara", v);
     Port_SettingsWrite();
 }
 

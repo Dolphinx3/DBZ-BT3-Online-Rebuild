@@ -197,6 +197,15 @@ static void draw_text_ink(ImDrawList *dl, ImFont *font, float fontSize, ImVec2 p
     dl->AddText(font, fontSize, pos, col, text);
 }
 
+int UiTitle_IsActive(void) {
+    if (!PortTitle_GetEnabled()) {
+        return 0;
+    }
+    PortTitleState st;
+    PortTitle_Read(&st);
+    return st.active ? 1 : 0;
+}
+
 void UiTitle_Draw(void) {
     if (!PortTitle_GetEnabled()) {
         return;

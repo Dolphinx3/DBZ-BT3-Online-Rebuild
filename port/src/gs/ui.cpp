@@ -121,6 +121,7 @@ static void spec_view_next(void);               // watching a match: the next vi
 void ModsUi_Tab(void);                          // gs/mods_ui.cpp: the settings window's Mods tab
 void ModsUi_Draw(void);                         // ... the script mods' shapes over the picture
 void UiTitle_Draw(void);                        // ui_title.cpp: optional AAA+ GT Title Screen overlay
+int  UiTitle_IsActive(void);                    // ui_title.cpp: 1 when GT Title Screen is enabled and on title screen
 void UiTitle_DrawSettings(void);                // ui_title.cpp: F1 settings section for GT Title Screen
 extern "C" int Mods_HudActive(void);            // gs/mods.c: they drew something at the last blank
 static const char *spec_view_name(int view);
@@ -4380,6 +4381,7 @@ static bool frame_build(void) {
     bool saving = save_icon_on(now) && sReady && gUiPresentW > 0 && gUiPresentH > 0;
     bool watched = sReady && Port_NetWatchers() > 0 && !sOpen;  // a player's: who watches the match
     bool mods = sReady && Mods_HudActive();                      // the script mods drew over the picture (gs/mods.c)
+    bool titleGt = sReady && UiTitle_IsActive() != 0;            // AAA+ GT Title Screen (controlled solely by title_gt_on)
     PortTrainInfo train;
     Port_TrainUi_Info(&train);
     bool trainOn = sReady && train.active && train.state != PORT_TRAIN_IDLE; // "REC" / "playing" over the picture
@@ -4387,7 +4389,7 @@ static bool frame_build(void) {
     sBuilt = false;
     bool upd = updLine[0] != '\0';
     UiA11y_Frame(sReady && sOpen && !sQuit, !sQuit); // (the screen reader in the windows: ui_a11y.cpp)
-    if (!sReady || (!sOpen && !sQuit && !notice && !overlay && !meter && !names && !bars && !chat && !banner && !saving && !watched && !upd && !mods && !trainOn && !clockOn && !barOn && !jbName && !jbViz)) {
+    if (!sReady || (!sOpen && !sQuit && !notice && !overlay && !meter && !names && !bars && !chat && !banner && !saving && !watched && !upd && !mods && !trainOn && !clockOn && !barOn && !jbName && !jbViz && !titleGt)) {
         return false;
     }
     if (sPadHold && sCapKind != 2) { // a binding was taken: the controller works the window again once nothing is held

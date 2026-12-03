@@ -1,8 +1,8 @@
 #version 450
-// PC only: Dragon Ball: Sparking! ZERO — True 3D Volumetric Ki Charge Barrier & Aura
+// PC only: Dragon Ball: Sparking! ZERO — True 3D Volumetric Raymarched Ki Charge Barrier & Aura
 // Native GPU full-resolution pass (d->native == 7), controlled exclusively by F1 > Effects toggle.
-// Anchored in true 3D world space using the battle camera basis (camRight, camUp, camFwd) and fighter
-// world spine (worldUp) so orbiting 360 deg or looking from above/below orbits AROUND the 3D flames.
+// Uses a 6-step 3D volumetric raymarch through a world-locked fighter frame (camRight, camUp, camFwd, worldUp)
+// so orbiting 360 deg or looking from above/below orbits AROUND the 3D flames with real depth & parallax.
 layout(location = 0) in vec2 vUv;
 layout(location = 0) out vec4 outColor;
 layout(set = 2, binding = 0) uniform sampler2D srcTex;
@@ -44,21 +44,21 @@ float vnoise(vec2 q) {
 float cylNoise(vec3 pos, float freqA, float freqY, float scrollY) {
     float ang = atan(pos.z, pos.x);
     vec2 ring = vec2(cos(ang), sin(ang)) * freqA;
-    float n1 = vnoise(vec2(ring.x + pos.z * 0.6, pos.y * freqY - scrollY));
-    float n2 = vnoise(vec2(ring.y - pos.x * 0.6 + 7.3, pos.y * freqY * 1.15 - scrollY * 1.12));
+    float n1 = vnoise(vec2(ring.x + pos.z * 0.55, pos.y * freqY - scrollY));
+    float n2 = vnoise(vec2(ring.y - pos.x * 0.55 + 7.3, pos.y * freqY * 1.15 - scrollY * 1.12));
     return (n1 + n2) * 0.5;
 }
 
 float cylFbm(vec3 pos, float scrollY) {
     float v = 0.0;
     float a = 0.52;
-    float fa = 1.65;
-    float fy = 1.45;
-    for (int i = 0; i < 4; i++) {
+    float fa = 1.60;
+    float fy = 1.40;
+    for (int i = 0; i < 3; i++) {
         v += a * cylNoise(pos, fa, fy, scrollY);
-        fa *= 1.95;
-        fy *= 1.90;
-        scrollY *= 1.35;
+        fa *= 2.0;
+        fy *= 1.9;
+        scrollY *= 1.32;
         a *= 0.48;
     }
     return v;
@@ -67,12 +67,12 @@ float cylFbm(vec3 pos, float scrollY) {
 float cylRidged(vec3 pos, float scrollY) {
     float v = 0.0;
     float a = 0.55;
-    float fa = 2.6;
-    float fy = 1.6;
-    for (int i = 0; i < 3; i++) {
+    float fa = 2.4;
+    float fy = 1.55;
+    for (int i = 0; i < 2; i++) {
         float n = 1.0 - abs(cylNoise(pos, fa, fy, scrollY) * 2.0 - 1.0);
         v += a * n * n;
-        fa *= 2.05;
+        fa *= 2.1;
         fy *= 1.95;
         scrollY *= 1.25;
         a *= 0.48;
@@ -80,28 +80,32 @@ float cylRidged(vec3 pos, float scrollY) {
     return v;
 }
 
-// True 3D teardrop / sleek anime aura profile radius as a function of local world height y (-1..+1.35)
-// Smoothly rounded at the base around the feet (NO flat cut!), sleek at waist/torso, tapering to flame tips above head.
+// True 3D sculpted anime aura profile radius as a function of local world height y (-1.05..+1.35)
+// Smoothly rounded organic base beneath feet (ZERO flat cut!), sleek torso, flaring flame tips above head.
 float auraProfileR(float y) {
     float baseRound = smoothstep(-1.05, -0.35, y);
-    float topTaper  = mix(1.0, 0.58, smoothstep(0.15, 1.25, y));
-    return (0.18 + 0.78 * baseRound) * topTaper;
+    float topTaper  = mix(1.0, 0.52, smoothstep(0.20, 1.30, y));
+    return (0.14 + 0.86 * baseRound) * topTaper;
 }
 
-// Evaluate volumetric cel-shaded 3D flame density at a 3D world-locked point P
+// Evaluate volumetric 3D flame density at an interior 3D point P inside the bounding ellipsoid
 float evalFlame3D(vec3 P, float t, float riseSpeed) {
     float profR = auraProfileR(P.y);
     float rXZ = length(P.xz);
-    float radial = rXZ / max(profR, 0.08);
-    // Smooth rounded bottom & top vertical envelope (ZERO flat horizontal cut!)
-    float botEnv = smoothstep(-1.06, -0.58, P.y);
-    float topEnv = 1.0 - smoothstep(0.68, 1.36, P.y);
+    float radial = rXZ / max(profR, 0.06);
+    float botEnv = smoothstep(-1.08, -0.62, P.y);
+    float topEnv = 1.0 - smoothstep(0.72, 1.38, P.y);
+    float vertEnv = botEnv * topEnv;
+    if (vertEnv <= 0.01) {
+        return 0.0;
+    }
     float turb = cylFbm(P, t * riseSpeed);
     float spikes = cylRidged(P, t * riseSpeed * 1.18);
-    float d = (1.08 - radial) * botEnv * topEnv
-            + (turb - 0.46) * 0.62 * botEnv
-            + (spikes - 0.34) * 0.42 * smoothstep(-0.85, 0.15, P.y) * topEnv;
-    return d;
+    // Positive throughout the interior flame wall (radial 0..1.15) with turbulent flame tongues!
+    float d = (1.14 - radial) * vertEnv
+            + (turb - 0.44) * 0.62 * vertEnv
+            + (spikes - 0.32) * 0.44 * smoothstep(-0.85, 0.15, P.y) * topEnv;
+    return max(0.0, d);
 }
 
 void main() {
@@ -158,8 +162,8 @@ void main() {
     vec3 rd = lF;
     vec3 ro = rayOffset - rd * 3.0;
 
-    // Analytical Ray-Ellipsoid intersection for the 3D Aura Volume (sleek vertical cocoon)
-    vec3 ellScale = vec3(1.05, 1.28, 1.05);
+    // Analytical Ray-Ellipsoid intersection for the 3D Aura Volume
+    vec3 ellScale = vec3(1.22, 1.38, 1.22);
     vec3 roS = ro / ellScale;
     vec3 rdS = rd / ellScale;
     float A = dot(rdS, rdS);
@@ -168,42 +172,39 @@ void main() {
     float disc = B * B - A * C;
 
     float hitShell = 0.0;
+    float tNear = 0.0;
+    float tFar = 0.0;
     vec3 P_front = rayOffset;
-    vec3 P_mid   = rayOffset;
-    vec3 P_back  = rayOffset;
     vec3 N_front = normalize(rayOffset + vec3(0.0, 0.001, 0.0));
     float shellFresnel = 0.0;
     float domeR = length(rayOffset / ellScale);
 
     if (disc > 0.0) {
         float sDisc = sqrt(disc);
-        float tNear = (-B - sDisc) / A;
-        float tFar  = (-B + sDisc) / A;
+        tNear = (-B - sDisc) / A;
+        tFar  = (-B + sDisc) / A;
         hitShell = 1.0;
         P_front = ro + rd * tNear;
-        P_back  = ro + rd * tFar;
-        P_mid   = ro + rd * ((tNear + tFar) * 0.5);
         N_front = normalize(P_front / (ellScale * ellScale));
-        // True 3D Fresnel on the curved 3D barrier shell
         float ndv = clamp(abs(dot(N_front, -rd)), 0.0, 1.0);
-        shellFresnel = pow(1.0 - ndv, 2.35);
+        shellFresnel = pow(1.0 - ndv, 2.5);
     }
 
     // ---- 1. Air-Pressure Heat-Wave Refraction Distortion (UE5 Sparking! ZERO) ----
     vec3 sceneCol = baseCol;
     vec2 uvMin = p.scissorUv.xy + vec2(0.001, 0.001);
     vec2 uvMax = p.scissorUv.zw - vec2(0.001, 0.001);
-    if (p.cfg.x > 0.01 && domeR < 1.55) {
-        float domeMask = smoothstep(1.48, 0.45, domeR) * vis;
+    if (p.cfg.x > 0.01 && domeR < 1.45) {
+        float domeMask = smoothstep(1.40, 0.42, domeR) * vis;
         float n1 = cylNoise(P_front, 2.4, 2.2, t * 3.8) - 0.5;
         float n2 = cylNoise(P_front + vec3(0.4, 0.2, -0.3), 2.4, 2.2, t * 3.8) - 0.5;
-        float ripple = sin(domeR * 16.0 - t * 14.0) * exp(-abs(domeR - 1.0) * 3.8);
+        float ripple = sin(domeR * 16.0 - t * 14.0) * exp(-abs(domeR - 0.95) * 3.8);
         vec2 radialDir = normalize(rel + vec2(0.0001, 0.0001));
         vec2 off = (vec2(n1, n2) * 0.0085 + radialDir * ripple * 0.0055) * domeMask * p.cfg.x * (0.65 + 0.55 * charge + burst * 0.7);
         vec2 refrUv = clamp(vUv + off, uvMin, uvMax);
         float refrDepth = texture(depthTex, refrUv).r;
         if (refrDepth <= fighterDepth + 0.042) {
-            float edgeChroma = smoothstep(0.68, 1.05, domeR) * smoothstep(1.38, 0.98, domeR) * 0.35;
+            float edgeChroma = smoothstep(0.65, 1.00, domeR) * smoothstep(1.35, 0.95, domeR) * 0.35;
             vec2 cOff = radialDir * 0.0020 * edgeChroma * p.cfg.x;
             sceneCol.r = texture(srcTex, clamp(refrUv + cOff, uvMin, uvMax)).r;
             sceneCol.g = texture(srcTex, refrUv).g;
@@ -230,49 +231,52 @@ void main() {
     }
     float innerRim = onFighter * (1.0 - auxMin);
     float outerRim = (1.0 - onFighter) * auxMax;
-    float bodyCut = mix(1.0, 0.14, onFighter * (1.0 - innerRim));
+    float bodyCut = mix(1.0, 0.16, onFighter * (1.0 - innerRim));
 
-    // ---- 3. True 3D Volumetric Cel-Shaded Rising Anime Flames (Front + Mid + Back 3D Slices) ----
-    vec3 colWhite = mix(vec3(1.0, 1.0, 1.0), p.colCore.rgb, 0.18);
+    // ---- 3. True 6-Step 3D Volumetric Raymarched Cel-Shaded Anime Flames ----
+    vec3 colWhite = mix(vec3(1.0, 1.0, 1.0), p.colCore.rgb, 0.16);
     vec3 flameCol = vec3(0.0);
     if (hitShell > 0.5) {
         float riseSpeed = 4.4 + charge * 2.6 + burst * 2.4;
-        float dFront = evalFlame3D(P_front, t, riseSpeed);
-        float dMid   = evalFlame3D(P_mid,   t + 0.13, riseSpeed * 1.08);
-        float dBack  = evalFlame3D(P_back,  t + 0.27, riseSpeed * 0.94);
-
-        // Combine 3D slices: back flames glow through behind fighter, front flames wrap around
-        float dCombined = max(dFront * 0.95, max(dMid * 0.90, dBack * 0.85));
+        float maxD = 0.0;
+        float sumD = 0.0;
+        for (int s = 0; s < 6; s++) {
+            float frac = (float(s) + 0.5) / 6.0;
+            vec3 P = ro + rd * mix(tNear, tFar, frac);
+            float d = evalFlame3D(P, t, riseSpeed);
+            maxD = max(maxD, d);
+            sumD += d;
+        }
+        // Combine peak flame tongue + volumetric thickness for rich 3D Sparking! ZERO density
+        float dVol = max(maxD, sumD * 0.32);
 
         // Crisp Sparking! ZERO Anime Cel-Shading Bands + dark cel-ink inner flame licks
-        float bandOuter = smoothstep(0.18, 0.25, dCombined);
-        float bandMid   = smoothstep(0.40, 0.47, dCombined);
-        float bandCore  = smoothstep(0.66, 0.74, dCombined);
-        float celInk    = smoothstep(0.32, 0.36, dCombined) * (1.0 - smoothstep(0.38, 0.42, dCombined));
+        float bandOuter = smoothstep(0.22, 0.29, dVol);
+        float bandMid   = smoothstep(0.46, 0.53, dVol);
+        float bandCore  = smoothstep(0.74, 0.82, dVol);
+        float celInk    = smoothstep(0.36, 0.40, dVol) * (1.0 - smoothstep(0.42, 0.46, dVol));
 
         flameCol = p.colEdge.rgb * bandOuter * 0.88
                  + p.colCore.rgb * bandMid * 1.02
-                 + colWhite * bandCore * 0.82;
-        flameCol = mix(flameCol, p.colEdge.rgb * 0.18, celInk * 0.56);
+                 + colWhite * bandCore * 0.78;
+        flameCol = mix(flameCol, p.colEdge.rgb * 0.18, celInk * 0.55);
         flameCol *= bodyCut;
     }
 
     // ---- 4. True 3D Pressurized Barrier Shell ("Barrera de Carga") ----
     vec3 barrierCol = vec3(0.0);
     if (hitShell > 0.5) {
-        // World-vertical upward-traveling energy wave ripples along P_front.y
         float waveRipple = 0.65 + 0.35 * sin(P_front.y * 13.0 - t * 17.0);
-        // Smooth rounded fade at very bottom tip so barrier never looks flat-cut
-        float tipSoft = smoothstep(-1.12, -0.78, P_front.y);
-        float domeFill = (0.09 + 0.06 * sin(P_front.y * 9.0 - t * 11.0)) * (1.0 - onFighter * 0.85);
-        barrierCol = (mix(p.colCore.rgb, colWhite, 0.48) * shellFresnel * waveRipple * 1.15
+        float tipSoft = smoothstep(-1.18, -0.78, P_front.y);
+        float domeFill = (0.07 + 0.05 * sin(P_front.y * 9.0 - t * 11.0)) * (1.0 - onFighter * 0.85);
+        barrierCol = (mix(p.colCore.rgb, colWhite, 0.45) * shellFresnel * waveRipple * 0.85
                    + p.colEdge.rgb * domeFill) * tipSoft;
     }
     // Exponential Ignition Initial Pressure Shockwave Shell (expands outward on charge start)
     if (ignWave > 0.01 && ignWave < 0.98) {
         float waveR = 0.25 + ignWave * 1.35;
         float waveRing = exp(-abs(domeR - waveR) * 16.0) * (1.0 - ignWave) * (1.0 - ignWave);
-        barrierCol += mix(p.colCore.rgb, colWhite, 0.65) * waveRing * 1.45 * mix(1.0, 0.25, onFighter);
+        barrierCol += mix(p.colCore.rgb, colWhite, 0.65) * waveRing * 1.35 * mix(1.0, 0.25, onFighter);
     }
 
     // ---- 5. True 3D World-Locked Electric Lightning Arcs ----
@@ -288,7 +292,7 @@ void main() {
             float targetAng = (hash21(vec2(seed, 3.1)) - 0.5) * 6.28318;
             float da = abs(atan(sin(ang3D - targetAng), cos(ang3D - targetAng)));
             float jag = (vnoise(vec2(y3D * 12.0 + fb * 7.0, seed * 0.7)) - 0.5) * 0.45;
-            float arcLine = exp(-abs(da + jag) * 24.0) * smoothstep(-0.95, -0.45, y3D) * smoothstep(1.22, 0.65, y3D);
+            float arcLine = exp(-abs(da + jag) * 24.0) * smoothstep(-0.98, -0.45, y3D) * smoothstep(1.26, 0.65, y3D);
             float hJag = (vnoise(vec2(ang3D * 6.0 + fb * 5.0, seed)) - 0.5) * 0.24;
             float targetY = (hash21(vec2(seed + 4.2, fb)) - 0.5) * 1.35;
             float ringArc = exp(-abs(y3D - targetY + hJag) * 32.0) * smoothstep(0.62, 0.94, vnoise(vec2(ang3D * 3.0, seed + 1.7)));
@@ -306,7 +310,6 @@ void main() {
                           * (1.0 - onFighter);
     if (onFloorNearFeet > 0.01) {
         vec2 feetUv = p.feetHead.xy;
-        // Foreshorten ground ring accurately based on real 3D camera pitch!
         float pitchScale = clamp(abs(dot(cF, U)) * 0.85 + 0.22, 0.22, 0.95);
         vec2 gRel = (vUv - feetUv) / vec2(rad.x * 1.55, max(rad.x * 1.55 * pitchScale * aspectX * 0.55, 0.012));
         float gDist = length(gRel);
@@ -330,7 +333,7 @@ void main() {
         if (rnd > 0.74) {
             vec2 off = vec2(hash21(spId + 11.3) - 0.5, hash21(spId + 27.9) - 0.5) * 0.55;
             vec2 d = (spF - off) * vec2(5.2, 1.25);
-            float sp = exp(-dot(d, d) * 16.0) * smoothstep(-0.95, -0.35, P_front.y);
+            float sp = exp(-dot(d, d) * 16.0) * smoothstep(-0.98, -0.35, P_front.y);
             sparkCol = mix(p.colSpark.rgb, vec3(1.0, 1.0, 1.0), 0.55) * sp * 1.50 * (0.6 + 0.6 * charge + burst);
         }
     }

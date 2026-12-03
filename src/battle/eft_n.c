@@ -678,67 +678,73 @@ void EftAuraTask_Draw(EftNTask *task) {
         s32 activeNow = charging || bursting;
         s32 tail = PortKiFx_StepTail(*objId, activeNow);
         if (activeNow || tail) {
-            Vec4 feetW, centerW, headW, sideW, upW;
-            EftNScr scrFeet, scrCenter, scrHead, scrSide;
-            f32 h = BtlCharApi_GetHeight(*objId);
+            Vec4 feetW, centerW, upW, nodeW, topNodeW, botNodeW;
+            EftNScr scrCenter, scrNode;
+            f32 minX, maxX, minY, maxY, feetZ;
             f32 upLen;
+            s32 i, validNodes;
 
-            if (h < 8.0f) {
-                h = 19.35f;
-            }
             BtlCharApi_GetNodePos(*objId, 0, &feetW);
             feetW.w = 1.0f;
             centerW = aura->pos;
             centerW.w = 1.0f;
-            headW = aura->axis;
-            headW.w = 1.0f;
-
-            upW.x = headW.x - feetW.x;
-            upW.y = headW.y - feetW.y;
-            upW.z = headW.z - feetW.z;
-            upLen = __builtin_sqrtf(upW.x * upW.x + upW.y * upW.y + upW.z * upW.z);
-            if (upLen < 4.0f) {
-                upW.x = 0.0f;
-                upW.y = 1.0f;
-                upW.z = 0.0f;
-                headW.x = centerW.x;
-                headW.y = centerW.y + h * 0.55f;
-                headW.z = centerW.z;
-            } else {
-                upW.x /= upLen;
-                upW.y /= upLen;
-                upW.z /= upLen;
-            }
-
-            /* Real BT3 world units (~19.35 tall): sleek 0.54*h lateral radius, NOT 115! */
-            sideW.x = centerW.x + gBtlCamView->world2view2.m[0][0] * (h * 0.54f);
-            sideW.y = centerW.y + gBtlCamView->world2view2.m[1][0] * (h * 0.54f);
-            sideW.z = centerW.z + gBtlCamView->world2view2.m[2][0] * (h * 0.54f);
-            sideW.w = 1.0f;
 
             Vu0Cur_ProjectPoint(&scrCenter, &centerW);
-            Vu0Cur_ProjectPoint(&scrFeet, &feetW);
-            Vu0Cur_ProjectPoint(&scrHead, &headW);
-            Vu0Cur_ProjectPoint(&scrSide, &sideW);
-
             if (scrCenter.z > 0 && scrCenter.x <= 0xFFF0 && scrCenter.y <= 0xFFF0) {
                 PortKiDesc desc;
                 f32 cx = (f32)scrCenter.x / 16.0f;
                 f32 cy = (f32)scrCenter.y / 16.0f;
-                f32 fx = (scrFeet.z > 0 && scrFeet.x <= 0xFFF0) ? (f32)scrFeet.x / 16.0f : cx;
-                f32 fy = (scrFeet.z > 0 && scrFeet.y <= 0xFFF0) ? (f32)scrFeet.y / 16.0f : cy + 48.0f;
-                f32 hx = (scrHead.z > 0 && scrHead.x <= 0xFFF0) ? (f32)scrHead.x / 16.0f : cx;
-                f32 hy = (scrHead.z > 0 && scrHead.y <= 0xFFF0) ? (f32)scrHead.y / 16.0f : cy - 48.0f;
-                f32 radX = (scrSide.z > 0 && scrSide.x <= 0xFFF0)
-                    ? __builtin_fabsf(((f32)scrSide.x / 16.0f) - cx)
-                    : 36.0f;
-                f32 radY = __builtin_fabsf(fy - hy) * 0.64f;
-                f32 visAlpha = aura->alpha * aura->unk50 * alpha;
+                f32 halfH, halfW, radX, radY, visAlpha;
+                f32 cUx, cUy, cUz, dotU;
                 s32 slot;
 
-                if (radX < 20.0f) { radX = 20.0f; }
-                if (radY < 34.0f) { radY = 34.0f; }
-                if (radX < radY * 0.46f) { radX = radY * 0.46f; }
+                minX = maxX = cx;
+                minY = maxY = cy;
+                feetZ = (f32)scrCenter.z;
+                topNodeW = centerW;
+                botNodeW = feetW;
+                validNodes = 0;
+
+                /* Project all 6 skeleton fade nodes + node 0 + aura->axis to get exact fighter screen bbox */
+                for (i = 0; i < 8; i++) {
+                    if (i == 0) {
+                        nodeW = feetW;
+                    } else if (i == 1) {
+                        nodeW = aura->axis;
+                    } else {
+                        BtlCharApi_GetNodePos(*objId, gData->fadeNode[i - 2], &nodeW);
+                    }
+                    nodeW.w = 1.0f;
+                    Vu0Cur_ProjectPoint(&scrNode, &nodeW);
+                    if (scrNode.z > 0 && scrNode.x <= 0xFFF0 && scrNode.y <= 0xFFF0) {
+                        f32 nx = (f32)scrNode.x / 16.0f;
+                        f32 ny = (f32)scrNode.y / 16.0f;
+                        if (nx < minX) { minX = nx; }
+                        if (nx > maxX) { maxX = nx; }
+                        if (ny < minY) { minY = ny; topNodeW = nodeW; }
+                        if (ny > maxY) { maxY = ny; botNodeW = nodeW; feetZ = (f32)scrNode.z; }
+                        validNodes++;
+                    }
+                }
+
+                upW.x = topNodeW.x - botNodeW.x;
+                upW.y = topNodeW.y - botNodeW.y;
+                upW.z = topNodeW.z - botNodeW.z;
+                upLen = __builtin_sqrtf(upW.x * upW.x + upW.y * upW.y + upW.z * upW.z);
+                if (upLen < 1.0f) {
+                    upW.x = 0.0f; upW.y = 1.0f; upW.z = 0.0f;
+                } else {
+                    upW.x /= upLen; upW.y /= upLen; upW.z /= upLen;
+                }
+
+                cx = (minX + maxX) * 0.5f;
+                cy = (minY + maxY) * 0.5f;
+                halfH = (maxY - minY) * 0.5f;
+                halfW = (maxX - minX) * 0.5f;
+                if (halfH < 32.0f) { halfH = 32.0f; }
+                radY = halfH * 1.42f;
+                radX = halfW * 1.42f;
+                if (radX < radY * 0.68f) { radX = radY * 0.68f; }
 
                 desc.objId = *objId;
                 desc.isCharging = activeNow ? 1 : 0;
@@ -746,18 +752,19 @@ void EftAuraTask_Draw(EftNTask *task) {
                 desc.auraType = aura->type;
                 desc.scrCenterX = cx;
                 desc.scrCenterY = cy;
-                desc.scrFeetX = fx;
-                desc.scrFeetY = fy;
-                desc.scrHeadX = hx;
-                desc.scrHeadY = hy;
+                desc.scrFeetX = cx;
+                desc.scrFeetY = maxY;
+                desc.scrHeadX = cx;
+                desc.scrHeadY = minY;
                 desc.scrRadX = radX;
                 desc.scrRadY = radY;
                 desc.scrZ = (f32)scrCenter.z;
-                desc.feetZ = (scrFeet.z > 0) ? (f32)scrFeet.z : (f32)scrCenter.z;
+                desc.feetZ = feetZ;
                 desc.coreR = aura->colorStart.x;
                 desc.coreG = aura->colorStart.y;
                 desc.coreB = aura->colorStart.z;
 
+                visAlpha = aura->alpha * aura->unk50 * alpha;
                 if (activeNow && visAlpha < 0.90f) {
                     visAlpha = 0.90f;
                 }
@@ -771,13 +778,20 @@ void EftAuraTask_Draw(EftNTask *task) {
                 }
                 desc.burstAmount = bursting ? (aura->burst == 1 ? 1.0f : 0.72f) : 0.0f;
 
-                /* Orthonormal 3D camera basis from world2view2 (columns 0, 1, 2) + fighter worldUp */
+                /* Orthonormal 3D camera basis from world2view2; align camUp sign with worldUp */
                 desc.camRight[0] = gBtlCamView->world2view2.m[0][0];
                 desc.camRight[1] = gBtlCamView->world2view2.m[1][0];
                 desc.camRight[2] = gBtlCamView->world2view2.m[2][0];
-                desc.camUp[0]    = gBtlCamView->world2view2.m[0][1];
-                desc.camUp[1]    = gBtlCamView->world2view2.m[1][1];
-                desc.camUp[2]    = gBtlCamView->world2view2.m[2][1];
+                cUx = gBtlCamView->world2view2.m[0][1];
+                cUy = gBtlCamView->world2view2.m[1][1];
+                cUz = gBtlCamView->world2view2.m[2][1];
+                dotU = cUx * upW.x + cUy * upW.y + cUz * upW.z;
+                if (dotU < 0.0f) {
+                    cUx = -cUx; cUy = -cUy; cUz = -cUz;
+                }
+                desc.camUp[0]    = cUx;
+                desc.camUp[1]    = cUy;
+                desc.camUp[2]    = cUz;
                 desc.camFwd[0]   = gBtlCamView->world2view2.m[0][2];
                 desc.camFwd[1]   = gBtlCamView->world2view2.m[1][2];
                 desc.camFwd[2]   = gBtlCamView->world2view2.m[2][2];

@@ -1,6 +1,11 @@
 #include "common.h"
 #include "battle/eft_n.h"
 #include "sys/gfx_ot.h"
+#ifdef PORT
+#include "port_ki_fx.h"
+extern s32 EftCharge_IsActive(s32 objId);
+extern void Port_GsMarker(s32 effect);
+#endif
 
 /*
  * Effect tasks, 0x1637A0..0x167E68. See include/battle/eft_n.h.
@@ -666,6 +671,117 @@ void EftAuraTask_Draw(EftNTask *task) {
     }
     Vu0Cur_Push();
     Vu0Cur_LoadMtx(&gBtlCamView->world2screen);
+#ifdef PORT
+    if (PortKiFx_GetEnabled()) {
+        s32 charging = EftCharge_IsActive(*objId) != 0;
+        s32 bursting = (aura->burst == 1 || aura->burst == 2);
+        f32 visAlpha = aura->alpha * aura->unk50 * alpha;
+        s32 maxIdle = PortKiFx_GetMaxAura() && (aura->level >= 0.95f) && (visAlpha > 0.08f);
+        if (charging || bursting || maxIdle) {
+            Vec4 feetW, centerW, headW, sideW;
+            EftNScr scrFeet, scrCenter, scrHead, scrSide;
+            f32 scale = aura->scale > 0.1f ? aura->scale : 1.0f;
+            f32 dy;
+
+            BtlCharApi_GetNodePos(*objId, 0, &feetW);
+            feetW.w = 1.0f;
+            centerW = aura->pos;
+            centerW.w = 1.0f;
+            dy = centerW.y - feetW.y;
+            if (__builtin_fabsf(dy) < 12.0f) {
+                dy = 85.0f * scale;
+            }
+            headW.x = centerW.x + (centerW.x - feetW.x);
+            headW.y = centerW.y + dy * 1.15f;
+            headW.z = centerW.z + (centerW.z - feetW.z);
+            headW.w = 1.0f;
+
+            sideW.x = centerW.x + gBtlCamView->world2view2.m[0][0] * (115.0f * scale);
+            sideW.y = centerW.y + gBtlCamView->world2view2.m[1][0] * (115.0f * scale);
+            sideW.z = centerW.z + gBtlCamView->world2view2.m[2][0] * (115.0f * scale);
+            sideW.w = 1.0f;
+
+            Vu0Cur_ProjectPoint(&scrCenter, &centerW);
+            Vu0Cur_ProjectPoint(&scrFeet, &feetW);
+            Vu0Cur_ProjectPoint(&scrHead, &headW);
+            Vu0Cur_ProjectPoint(&scrSide, &sideW);
+
+            if (scrCenter.z > 0 && scrCenter.x <= 0xFFF0 && scrCenter.y <= 0xFFF0) {
+                PortKiDesc desc;
+                f32 cx = (f32)scrCenter.x / 16.0f;
+                f32 cy = (f32)scrCenter.y / 16.0f;
+                f32 fx = (scrFeet.z > 0 && scrFeet.x <= 0xFFF0) ? (f32)scrFeet.x / 16.0f : cx;
+                f32 fy = (scrFeet.z > 0 && scrFeet.y <= 0xFFF0) ? (f32)scrFeet.y / 16.0f : cy + 64.0f;
+                f32 hx = (scrHead.z > 0 && scrHead.x <= 0xFFF0) ? (f32)scrHead.x / 16.0f : cx;
+                f32 hy = (scrHead.z > 0 && scrHead.y <= 0xFFF0) ? (f32)scrHead.y / 16.0f : cy - 64.0f;
+                f32 radX = (scrSide.z > 0 && scrSide.x <= 0xFFF0)
+                    ? __builtin_fabsf(((f32)scrSide.x / 16.0f) - cx)
+                    : 52.0f;
+                f32 radY = __builtin_fabsf(fy - hy) * 0.68f;
+                f32 cSum, eSum, sSum;
+                s32 slot;
+
+                if (radX < 28.0f) { radX = 28.0f; }
+                if (radY < 48.0f) { radY = 48.0f; }
+                if (radX < radY * 0.48f) { radX = radY * 0.48f; }
+
+                desc.scrCenterX = cx;
+                desc.scrCenterY = cy;
+                desc.scrFeetX = fx;
+                desc.scrFeetY = fy;
+                desc.scrHeadX = hx;
+                desc.scrHeadY = hy;
+                desc.scrRadX = radX;
+                desc.scrRadY = radY;
+                desc.scrZ = (f32)scrCenter.z;
+
+                desc.coreR = aura->colorStart.x;
+                desc.coreG = aura->colorStart.y;
+                desc.coreB = aura->colorStart.z;
+                cSum = desc.coreR + desc.coreG + desc.coreB;
+                if (cSum < 0.15f) {
+                    desc.coreR = 0.35f; desc.coreG = 0.88f; desc.coreB = 1.0f;
+                }
+
+                desc.edgeR = aura->colorEnd.x;
+                desc.edgeG = aura->colorEnd.y;
+                desc.edgeB = aura->colorEnd.z;
+                eSum = desc.edgeR + desc.edgeG + desc.edgeB;
+                if (eSum < 0.15f) {
+                    desc.edgeR = desc.coreR * 0.55f;
+                    desc.edgeG = desc.coreG * 0.55f;
+                    desc.edgeB = desc.coreB * 0.85f;
+                }
+
+                desc.sparkR = aura->sparkColor[0].x;
+                desc.sparkG = aura->sparkColor[0].y;
+                desc.sparkB = aura->sparkColor[0].z;
+                sSum = desc.sparkR + desc.sparkG + desc.sparkB;
+                if (sSum < 0.15f) {
+                    desc.sparkR = 0.70f + desc.coreR * 0.30f;
+                    desc.sparkG = 0.85f + desc.coreG * 0.15f;
+                    desc.sparkB = 0.90f + desc.coreB * 0.10f;
+                }
+
+                if (charging || bursting) {
+                    if (visAlpha < 0.85f) { visAlpha = 0.85f; }
+                }
+                if (visAlpha > 1.0f) { visAlpha = 1.0f; }
+                desc.alpha = visAlpha * alpha;
+                desc.chargeLevel = charging ? (0.45f + aura->level * 0.55f) : aura->level;
+                if (desc.chargeLevel > 1.0f) { desc.chargeLevel = 1.0f; }
+                desc.burstAmount = bursting ? (aura->burst == 1 ? 1.0f : 0.72f) : 0.0f;
+                desc.auraType = (f32)aura->type;
+                desc.isCharging = (charging || bursting) ? 1 : 0;
+
+                slot = PortKiFx_PushDesc(&desc);
+                Port_GsMarker(PORT_FX_SPARKING_KI_MASK | (slot & (PORT_KI_RING_SIZE - 1)));
+                Vu0Cur_Pop();
+                return;
+            }
+        }
+    }
+#endif
     EftAura_DrawFlames(aura, *objId, alpha);
     Vu0Cur_Pop();
 }

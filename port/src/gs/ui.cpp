@@ -27,6 +27,7 @@
 #include "net_chat.h"
 #include "net_lobby.h"
 #include "net_update.h"
+#include "port_ki_fx.h"
 
 static int sMeter = -1; // the meter (frame rate, connection): -1 not read yet
 static bool meter_on(void);
@@ -1617,6 +1618,39 @@ static void video_tab(PortVideo &v) {
 }
 
 static void effects_tab(PortVideo &v) {
+    ImGui::TextColored(ImVec4(0.35f, 0.88f, 1.0f, 1.0f), "Sparking! ZERO — Barrera y Carga de Ki");
+    bool kiSparking = PortKiFx_GetEnabled() != 0;
+    if (ImGui::Checkbox("Barrera y Carga de Ki estilo Sparking! ZERO", &kiSparking)) {
+        PortKiFx_SetEnabled(kiSparking ? 1 : 0);
+    }
+    ImGui::SetItemTooltip("Activado: reemplaza la carga de Ki clasica de PS2 por la barrera volumetrica\n"
+                          "estilo Dragon Ball: Sparking! ZERO (refraccion de aire, llamas cel-shaded,\n"
+                          "contorno incandescente, ondas de presion y rayos electricos).\n"
+                          "Desactivado: regresa inmediatamente a la carga de Ki normal original de PS2.");
+    if (kiSparking) {
+        int kiInt = PortKiFx_GetIntensity();
+        int kiBolt = PortKiFx_GetLightning();
+        bool kiDist = PortKiFx_GetDistort() != 0;
+        bool kiMax = PortKiFx_GetMaxAura() != 0;
+        ImGui::Indent();
+        if (ImGui::SliderInt("Intensidad de Ki", &kiInt, 50, 200, "%d%%", ImGuiSliderFlags_AlwaysClamp)) {
+            PortKiFx_SetIntensity(kiInt);
+        }
+        if (ImGui::SliderInt("Rayos electricos y chispas", &kiBolt, 0, 200, "%d%%", ImGuiSliderFlags_AlwaysClamp)) {
+            PortKiFx_SetLightning(kiBolt);
+        }
+        if (ImGui::Checkbox("Distorsion de aire (Refraccion)", &kiDist)) {
+            PortKiFx_SetDistort(kiDist ? 1 : 0);
+        }
+        if (ImGui::Checkbox("Aplicar tambien en aura MAX Power / Sparking", &kiMax)) {
+            PortKiFx_SetMaxAura(kiMax ? 1 : 0);
+        }
+        ImGui::Unindent();
+    }
+    ImGui::Spacing();
+    ImGui::Separator();
+    ImGui::Spacing();
+
     static const struct { const char *name, *tip; } fx[7] = {
         {"Outline", "The black line around the fighters."},
         {"See-through tint", "The tint that shows a fighter behind scenery."},

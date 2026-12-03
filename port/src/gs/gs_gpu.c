@@ -44,6 +44,9 @@ static SDL_GPUGraphicsPipeline *sOutlinePipe, *sKeyPipe;
    the picture it reads, and the scene's average colour followed slowly (avg.frag) for its colour balance. */
 static SDL_GPUGraphicsPipeline *sGradePipe, *sAvgPipe;
 static SDL_GPUTexture *sGradeCopy, *sBalance; /* (the copy has mipmaps; sBalance: 1 x 1) */
+static SDL_GPUGraphicsPipeline *sKiPipe;      /* Sparking! ZERO Ki Charge Barrier (native effect 7) */
+static SDL_GPUTexture *sKiCopy;
+static Uint32 sKiW, sKiH;
 static SDL_GPUSampler *sGradeSampler;         /* linear, between mipmaps too */
 static Uint32 sGradeW, sGradeH, sGradeLevels;
 static int sBalanceFresh = 1;
@@ -360,6 +363,11 @@ static void scale_changed(void) {
     }
     SDL_ReleaseGPUTexture(sDev, sAuxCopy);
     SDL_ReleaseGPUTexture(sDev, sDateCopy);
+    if (sKiCopy != NULL) {
+        SDL_ReleaseGPUTexture(sDev, sKiCopy);
+        sKiCopy = NULL;
+        sKiW = sKiH = 0;
+    }
     copies_create();
 }
 
@@ -811,6 +819,14 @@ static int vk_init(void) {
         if (sGradePipe == NULL) {
             fprintf(stderr, "bt3: look pipeline: %s (the colours stay as they are)\n", SDL_GetError());
         }
+        /* Sparking! ZERO Ki Charge Barrier pass (native effect 7, shaders/sparking.frag) */
+        fs = shader(SHADER_CODE(kSparkingFrag), SDL_GPU_SHADERSTAGE_FRAGMENT, 3, 1);
+        ci.fragment_shader = fs;
+        sKiPipe = fs ? SDL_CreateGPUGraphicsPipeline(sDev, &ci) : NULL;
+        if (fs) { SDL_ReleaseGPUShader(sDev, fs); }
+        if (sKiPipe == NULL) {
+            fprintf(stderr, "bt3: sparking ki pipeline: %s\n", SDL_GetError());
+        }
         {   /* the scene's average, followed slowly: new * k + old * (1 - k), k the blend constant */
             SDL_GPUColorTargetDescription ad = cd;
             SDL_GPUGraphicsPipelineCreateInfo ai = ci;
@@ -1026,6 +1042,13 @@ static void aux_plan(void) {
             } else if (d->native == 4 && getenv("BT3_AUX_COPY_WHOLE") != NULL) { /* (the whole buffer copied: aux_region) */
                 r[0] = 0, r[1] = 0, r[2] = W, r[3] = H;
             }
+            continue;
+        }
+        if (d->native == 7) { /* Sparking! ZERO Ki Charge Barrier reads live sTgAux inside its scissor */
+            if (d->scissor[0] < r[0]) { r[0] = d->scissor[0]; }
+            if (d->scissor[1] < r[1]) { r[1] = d->scissor[1]; }
+            if (d->scissor[0] + d->scissor[2] > r[2]) { r[2] = d->scissor[0] + d->scissor[2]; }
+            if (d->scissor[1] + d->scissor[3] > r[3]) { r[3] = d->scissor[1] + d->scissor[3]; }
             continue;
         }
         if (d->native) {
@@ -1442,6 +1465,69 @@ static void vk_frame_end(void) {
             SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
             SDL_EndGPURenderPass(pass);
             pass = NULL;
+            continue;
+        }
+        if (d->native == 7) { /* Sparking! ZERO Ki Charge Barrier & Aura (shaders/sparking.frag) */
+            if (pass != NULL) {
+                SDL_EndGPURenderPass(pass);
+                pass = NULL;
+            }
+            cur = -1;
+            if (sKiPipe != NULL && gsTargets[d->target].cleared &&
+                d->src >= 0 && d->src < GS_KI_MAX && d->scissor[2] > 0 && d->scissor[3] > 0) {
+                Uint32 w = GS_W * SCALE, h = GS_H * SCALE;
+                if (sKiCopy == NULL || sKiW != w || sKiH != h) {
+                    SDL_GPUTextureCreateInfo tci;
+                    if (sKiCopy != NULL) { SDL_ReleaseGPUTexture(sDev, sKiCopy); }
+                    SDL_zero(tci);
+                    tci.type = SDL_GPU_TEXTURETYPE_2D;
+                    tci.format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+                    tci.usage = SDL_GPU_TEXTUREUSAGE_SAMPLER;
+                    tci.width = w;
+                    tci.height = h;
+                    tci.layer_count_or_depth = 1;
+                    tci.num_levels = 1;
+                    sKiCopy = SDL_CreateGPUTexture(sDev, &tci);
+                    sKiW = w;
+                    sKiH = h;
+                }
+                if (sKiCopy != NULL) {
+                    SDL_GPUCopyPass *cp = SDL_BeginGPUCopyPass(cmd);
+                    SDL_GPUTextureLocation from, to;
+                    SDL_GPUColorTargetInfo ft;
+                    SDL_GPUTextureSamplerBinding fs[3];
+                    SDL_Rect sc = { d->scissor[0], d->scissor[1], d->scissor[2], d->scissor[3] };
+                    SDL_zero(from);
+                    SDL_zero(to);
+                    from.texture = sTgCol[d->target];
+                    from.x = (Uint32)d->scissor[0];
+                    from.y = (Uint32)d->scissor[1];
+                    to.texture = sKiCopy;
+                    to.x = (Uint32)d->scissor[0];
+                    to.y = (Uint32)d->scissor[1];
+                    SDL_CopyGPUTextureToTexture(cp, &from, &to, (Uint32)d->scissor[2], (Uint32)d->scissor[3], 1, false);
+                    SDL_EndGPUCopyPass(cp);
+
+                    SDL_zero(ft);
+                    ft.texture = sTgCol[d->target];
+                    ft.load_op = SDL_GPU_LOADOP_LOAD;
+                    ft.store_op = SDL_GPU_STOREOP_STORE;
+                    pass = SDL_BeginGPURenderPass(cmd, &ft, 1, NULL);
+                    SDL_BindGPUGraphicsPipeline(pass, sKiPipe);
+                    fs[0].texture = sKiCopy;
+                    fs[0].sampler = sSamplers[7]; /* linear, clamp */
+                    fs[1].texture = sTgDep[d->target];
+                    fs[1].sampler = sSamplers[6]; /* nearest, clamp */
+                    fs[2].texture = sTgAux[d->target];
+                    fs[2].sampler = sSamplers[6]; /* nearest, clamp */
+                    SDL_BindGPUFragmentSamplers(pass, 0, fs, 3);
+                    SDL_PushGPUFragmentUniformData(cmd, 0, gsKiPasses[d->src].u, sizeof(gsKiPasses[d->src].u));
+                    SDL_SetGPUScissor(pass, &sc);
+                    SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
+                    SDL_EndGPURenderPass(pass);
+                    pass = NULL;
+                }
+            }
             continue;
         }
         if (d->native == 6) { /* a script mod's look: the picture copied, then drawn back over itself, changed */
@@ -2014,6 +2100,7 @@ static void vk_frame_end(void) {
     gsVuIdxCount = 0;
     gsVuUniCount = 0;
     gsDrawCount = 0;
+    gsKiPassCount = 0;
     gsAnchor = 0;
     gsSkipped = 0;
     gsNative = 0;

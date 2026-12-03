@@ -76,6 +76,12 @@ typedef struct GsLight { float x, y, rad, z, r, g, b, w; } GsLight;
 extern GsLight gsGradeLights[GS_LIGHT_SETS][GS_LIGHTS];
 extern int gsGradeLightCount[GS_LIGHT_SETS];
 
+/* Sparking! ZERO Ki Charge Barrier & Aura native GPU pass (d->native == 7, shaders/sparking.frag). */
+#define GS_KI_MAX 16
+typedef struct GsKiPass { float u[32]; } GsKiPass;
+extern GsKiPass gsKiPasses[GS_KI_MAX];
+extern int gsKiPassCount;
+
 typedef struct GsDraw {
     int vu;      /* 1, 2, 3: vertex programs' vertices (gsVuVerts, uniform block at `uniform`); 0: gsVerts */
     int uniform;

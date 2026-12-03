@@ -29,6 +29,7 @@
 #include "menu_text.h"  /* editable labels in the original menu texture slots */
 #include "menu_labels.h"      /* European menu art and native language selector pictures */
 #include "mods.h"             /* the look script mods ask for (bt3.look) */
+#include "port_ki_fx.h"       /* Sparking! ZERO Ki Charge Barrier & Aura settings + ring */
 #include <math.h>
 
 /* Stage-name overlay: defined here (C) so both the renderer (gs_gpu.c) and the game's menu (menu_c_e.c) can
@@ -2363,8 +2364,89 @@ static void grade_add(void) {
     sGradeFrame = gGsFrame;
 }
 
+GsKiPass gsKiPasses[GS_KI_MAX];
+int gsKiPassCount = 0;
+
+static float ki_clampf(float v, float lo, float hi) {
+    return v < lo ? lo : v > hi ? hi : v;
+}
+
+static void sparking_ki_add(int slot) {
+    extern int Port_PageAspectMilli(void);
+    PortKiDesc desc;
+    GsDraw d;
+    uint64_t sc = gGs.scissor[0];
+    int tg, sx0, sy0, sx1, sy1;
+    float ox, oy, cx, cy, fx, fy, hy, rx, ry, zNorm, aspectX, timeSec;
+    float *u;
+
+    if (!PortKiFx_GetEnabled() || gsDrawCount == MAX_DRAWS || gsKiPassCount >= GS_KI_MAX) {
+        return;
+    }
+    PortKiFx_ReadDesc(slot, &desc);
+    tg = GsDraw_TargetGet((uint32_t)(gGs.frame[0] & 0x1FF), 0);
+    if (tg < 0) {
+        return;
+    }
+    ox = (float)(gGs.xyoffset[0] & 0xFFFF) / 16.0f;
+    oy = (float)((gGs.xyoffset[0] >> 32) & 0xFFFF) / 16.0f;
+    cx = (desc.scrCenterX - ox) / (float)GS_W;
+    cy = (desc.scrCenterY - oy) / (float)GS_H;
+    fx = (desc.scrFeetX - ox) / (float)GS_W;
+    fy = (desc.scrFeetY - oy) / (float)GS_H;
+    hy = (desc.scrHeadY - oy) / (float)GS_H;
+    rx = ki_clampf(desc.scrRadX / (float)GS_W, 0.025f, 0.24f);
+    ry = ki_clampf(desc.scrRadY / (float)GS_H, 0.045f, 0.34f);
+    zNorm = ki_clampf(desc.scrZ / (gsZMax > 0.0f ? gsZMax : 16777215.0f), 0.0f, 1.0f);
+    aspectX = ((float)Port_PageAspectMilli() / 1000.0f) * (448.0f / 512.0f);
+    timeSec = (float)((double)(SDL_GetTicks() % 3600000ULL) * 0.001);
+
+    sx0 = (int)(sc & 0x7FF);
+    sy0 = (int)((sc >> 32) & 0x7FF);
+    sx1 = (int)((sc >> 16) & 0x7FF) + 1;
+    sy1 = (int)((sc >> 48) & 0x7FF) + 1;
+    if (sx1 <= sx0 || sy1 <= sy0) {
+        return;
+    }
+
+    u = gsKiPasses[gsKiPassCount].u;
+    u[0]  = cx;  u[1]  = cy;  u[2]  = rx;  u[3]  = ry;
+    u[4]  = fx;  u[5]  = fy;  u[6]  = hy;  u[7]  = zNorm;
+    u[8]  = desc.coreR;  u[9]  = desc.coreG;  u[10] = desc.coreB;  u[11] = desc.alpha;
+    u[12] = desc.edgeR;  u[13] = desc.edgeG;  u[14] = desc.edgeB;  u[15] = desc.auraType;
+    u[16] = desc.sparkR; u[17] = desc.sparkG; u[18] = desc.sparkB;
+    u[19] = (desc.chargeLevel > 0.5f || desc.burstAmount > 0.1f) ? 1.15f : 0.75f;
+    u[20] = timeSec;
+    u[21] = desc.chargeLevel;
+    u[22] = desc.burstAmount;
+    u[23] = (float)PortKiFx_GetIntensity() / 100.0f;
+    u[24] = PortKiFx_GetDistort() ? 1.0f : 0.0f;
+    u[25] = (float)PortKiFx_GetLightning() / 100.0f;
+    u[26] = aspectX;
+    u[27] = desc.isCharging ? 1.0f : 0.0f;
+    u[28] = (float)sx0 / (float)GS_W;
+    u[29] = (float)sy0 / (float)GS_H;
+    u[30] = (float)sx1 / (float)GS_W;
+    u[31] = (float)sy1 / (float)GS_H;
+
+    gsNative++;
+    memset(&d, 0, sizeof(d));
+    d.native = 7;
+    d.src = gsKiPassCount++;
+    d.target = tg;
+    d.scissor[0] = sx0 * SCALE;
+    d.scissor[1] = sy0 * SCALE;
+    d.scissor[2] = (sx1 - sx0) * SCALE;
+    d.scissor[3] = (sy1 - sy0) * SCALE;
+    gsDraws[gsDrawCount++] = d;
+}
+
 void GsGpu_Native(int effect) {
     if (GS_NO_PICTURE) { /* a frame that is only being re-run, or one that is skipped: nothing is drawn */
+        return;
+    }
+    if ((effect & 0xFF00) == PORT_FX_SPARKING_KI_MASK) {
+        sparking_ki_add(effect & (PORT_KI_RING_SIZE - 1));
         return;
     }
     if (effect == 0x70) { /* the fight's HUD begins (src/battle/hud_0.c): the picture graded first, once a frame */
@@ -5046,7 +5128,9 @@ static void interp_show(int step) {
             sBackend->frameEnd();
             interp_cost(gpu_now() - t0);
         } else {
-            gsVertCount = gsVuVertCount = gsVuIdxCount = gsVuUniCount = gsDrawCount = 0; /* (as the back end leaves them) */
+            gsVertCount = gsVuVertCount = gsVuIdxCount = gsVuUniCount = gsDrawCount = 0;
+        gsKiPassCount = 0; /* (as the back end leaves them) */
+            gsKiPassCount = 0;
         }
         interp_wall_restore();
         gsVuUni = real;
@@ -5082,6 +5166,7 @@ static int interp_show_next(void) {
         interp_counts_restore();
         interp_remember();
         gsVertCount = gsVuVertCount = gsVuIdxCount = gsVuUniCount = gsDrawCount = 0;
+        gsKiPassCount = 0;
         return 0;
     }
     interp_counts_restore();
@@ -5239,6 +5324,7 @@ void GsGpu_FrameEnd(void) {
         sInterpPrevCount = 0;
         sInterpPrevPrimCount = 0;
         gsVertCount = gsVuVertCount = gsVuIdxCount = gsVuUniCount = gsDrawCount = 0;
+        gsKiPassCount = 0;
         skip_decide();
         return;
     }

@@ -361,19 +361,20 @@ static GLuint make_present_program(void) {
 static SDL_Window *sWindow;
 static SDL_GLContext sCtx;
 static GLuint sMainProg[9]; /* gs.vert / vu0 / vu4 / vu6 + gs.frag; 4..7: the same with gsnz.frag (key bit 23); 8: gs.vert + gswb.frag (bit 25) */
-static GLuint sOutlineProg, sKeyProg, sDclutProg, sPresentProg;
+static GLuint sOutlineProg, sKeyProg, sDclutProg, sKiProg, sPresentProg;
 static GLuint sVaoGs, sVaoVu, sVboGs, sVboVu, sIboVu;
 static GLuint sSamplers[16];
 static GLuint sWhite;
 static GLuint sUboU, sUboParams;
 static GLuint sTgCol[MAX_TARGETS], sTgAux[MAX_TARGETS], sTgDep[MAX_TARGETS], sTgFbo[MAX_TARGETS];
-static GLuint sDateCopy, sAuxCopy;
+static GLuint sDateCopy, sAuxCopy, sKiCopy;
 static GLuint sScratchRead, sScratchDraw;
 static GLuint sFbTex[2], sFbFbo[2];
 static int sHasIndexed;
 static const char *sGsSamplers[2] = {"tex", "dateTex"};
 static const char *sOneSampler[1] = {"aux"};
 static const char *sDclutSamplers[3] = {"depthTex", "auxTex", "clutTex"};
+static const char *sKiSamplers[3] = {"srcTex", "depthTex", "auxTex"};
 
 typedef struct Pipe { uint32_t key, bkey, wmask; int ztst, zwrite, topo, vu, fx, nz, wb, shadow; } Pipe;
 static Pipe sPipes[1024];
@@ -460,6 +461,9 @@ static void copies_create(void) {
     glGenTextures(1, &sAuxCopy);
     glBindTexture(GL_TEXTURE_2D, sAuxCopy);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, GS_W * SCALE, GS_H * SCALE, 0, GL_RED, GL_UNSIGNED_BYTE, NULL);
+    glGenTextures(1, &sKiCopy);
+    glBindTexture(GL_TEXTURE_2D, sKiCopy);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, GS_W * SCALE, GS_H * SCALE, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
 }
 
 static void scale_changed(void) {
@@ -470,7 +474,8 @@ static void scale_changed(void) {
     }
     glDeleteTextures(1, &sDateCopy);
     glDeleteTextures(1, &sAuxCopy);
-    sDateCopy = sAuxCopy = 0;
+    glDeleteTextures(1, &sKiCopy);
+    sDateCopy = sAuxCopy = sKiCopy = 0;
     copies_create();
 }
 
@@ -710,6 +715,7 @@ static int gl_init(void) {
     sOutlineProg = make_program(kFxVertGlsl, kOutlineFragGlsl, "outline", sOneSampler, 1);
     sKeyProg = make_program(kFxVertGlsl, kAlphakeyFragGlsl, "alphakey", sOneSampler, 1);
     sDclutProg = make_program(kFxVertGlsl, kDclutFragGlsl, "dclut", sDclutSamplers, 3);
+    sKiProg = make_program(kFxVertGlsl, kSparkingFragGlsl, "sparking", sKiSamplers, 3);
     sPresentProg = make_present_program();
 
     glGenBuffers(1, &sVboGs);
@@ -746,7 +752,7 @@ static int gl_init(void) {
     glBindBufferBase(GL_UNIFORM_BUFFER, 0, sUboU);
     glGenBuffers(1, &sUboParams);
     glBindBuffer(GL_UNIFORM_BUFFER, sUboParams);
-    glBufferData(GL_UNIFORM_BUFFER, 80, NULL, GL_DYNAMIC_DRAW);
+    glBufferData(GL_UNIFORM_BUFFER, 256, NULL, GL_DYNAMIC_DRAW);
     glBindBufferBase(GL_UNIFORM_BUFFER, 1, sUboParams);
 
     for (i = 0; i < 16; i++) {
@@ -943,6 +949,52 @@ static void frame_end(void) {
             glDrawArrays(GL_TRIANGLES, 0, 3);
             continue;
         }
+        if (d->native == 7) { /* Sparking! ZERO Ki Charge Barrier & Aura (shaders/sparking.frag) */
+            GLenum one[1] = {GL_COLOR_ATTACHMENT0};
+            int rx = d->scissor[0], ry = d->scissor[1], rw = d->scissor[2], rh = d->scissor[3];
+            if (!gsTargets[d->target].cleared || d->src < 0 || d->src >= GS_KI_MAX || rw <= 0 || rh <= 0) {
+                continue;
+            }
+            glDisable(GL_SCISSOR_TEST);
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, sScratchRead);
+            glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, sTgCol[d->target], 0);
+            glReadBuffer(GL_COLOR_ATTACHMENT0);
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, sScratchDraw);
+            glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, sKiCopy, 0);
+            glDrawBuffers(1, one);
+            glBlitFramebuffer(rx, ry, rx + rw, ry + rh, rx, ry, rx + rw, ry + rh, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+            glEnable(GL_SCISSOR_TEST);
+            haveScissor = 0;
+            cur = -1;
+
+            bind_target(d->target, 0);
+            cur = d->target;
+            sCurPipe = -1;
+            glDisable(GL_DEPTH_TEST);
+            glDisable(GL_STENCIL_TEST);
+            glDepthMask(GL_FALSE);
+            if (sHasIndexed) {
+                glDisablei(GL_BLEND, 0);
+                glDisablei(GL_BLEND, 1);
+                glColorMaski(0, GL_TRUE, GL_TRUE, GL_TRUE, GL_FALSE);
+                glColorMaski(1, GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+            } else {
+                glDisable(GL_BLEND);
+                glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_FALSE);
+            }
+            if (sCurProgram != sKiProg) {
+                sCurProgram = sKiProg;
+                glUseProgram(sKiProg);
+            }
+            set_textures(sKiCopy, 7, sTgDep[d->target], 6, sTgAux[d->target], 6);
+            set_params(gsKiPasses[d->src].u, sizeof(gsKiPasses[d->src].u));
+            haveFu = 0;
+            set_scissor(d->scissor);
+            glDrawArrays(GL_TRIANGLES, 0, 3);
+            continue;
+        }
         if (d->native) {
             float params[4];
             if (!gsTargets[d->target].cleared) { continue; }
@@ -1133,6 +1185,7 @@ static void frame_end(void) {
     gsVuIdxCount = 0;
     gsVuUniCount = 0;
     gsDrawCount = 0;
+    gsKiPassCount = 0;
     gsAnchor = 0;
     gsSkipped = 0;
     gsNative = 0;

@@ -741,9 +741,9 @@ void EftAuraTask_Draw(EftNTask *task) {
                 halfH = (maxY - minY) * 0.5f;
                 halfW = (maxX - minX) * 0.5f;
                 if (halfH < 36.0f) { halfH = 36.0f; }
-                cy = (minY + maxY) * 0.5f - halfH * 0.24f;
-                radY = halfH * 1.92f;
-                radX = halfW * 1.75f;
+                cy = (minY + maxY) * 0.5f - halfH * 0.60f;
+                radY = halfH * 3.84f;
+                radX = halfW * 3.50f;
                 if (radX < radY * 0.66f) { radX = radY * 0.66f; }
 
                 desc.objId = *objId;

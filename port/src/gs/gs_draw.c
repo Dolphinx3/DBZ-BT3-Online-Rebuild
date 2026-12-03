@@ -2519,8 +2519,8 @@ static void sparking_ki_add(int slot) {
     cy = (desc.scrCenterY - oy) / (float)GS_H;
     fx = (desc.scrFeetX - ox) / (float)GS_W;
     fy = (desc.scrFeetY - oy) / (float)GS_H;
-    rx = ki_clampf(desc.scrRadX / (float)GS_W, 0.032f, 0.30f) * ignScale;
-    ry = ki_clampf(desc.scrRadY / (float)GS_H, 0.056f, 0.42f) * ignScale;
+    rx = ki_clampf(desc.scrRadX / (float)GS_W, 0.064f, 0.58f) * ignScale;
+    ry = ki_clampf(desc.scrRadY / (float)GS_H, 0.112f, 0.78f) * ignScale;
     zNorm     = ki_clampf(desc.scrZ  / (gsZMax > 0.0f ? gsZMax : 16777215.0f), 0.0f, 1.0f);
     feetZNorm = ki_clampf(desc.feetZ / (gsZMax > 0.0f ? gsZMax : 16777215.0f), 0.0f, 1.0f);
     aspectX = ((float)Port_PageAspectMilli() / 1000.0f) * (448.0f / 512.0f);

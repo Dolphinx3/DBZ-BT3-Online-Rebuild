@@ -3,14 +3,23 @@
 #include "sys/pad.h"
 #ifdef PORT
 #include "port_title.h"
-#include "battle/view_a.h"
-#include "battle/orbit_cam.h"
-extern void Job_Run(void);
+extern s32  Job_Run(void);
+extern void ChrView_Init(void);
+extern void ChrView_Term(void);
+extern void ChrView_Update(void);
+extern s32  ChrView_Show(s32 chara, s32 costume, s32 damaged);
+extern s32  ChrView_IsVisible(void);
+extern s32  ChrView_IsLoading(void);
+extern void OrbitCam_SetPadLocked(s32 locked);
+extern void OrbitCam_SetDistRange(f32 min, f32 max);
+extern void OrbitCam_SetTarget(f32 x, f32 y, f32 z);
+extern void OrbitCam_SetAngles(f32 pitch, f32 yaw, f32 roll);
+extern void OrbitCam_SetDist(f32 dist);
+extern f32  OrbitCam_GetDist(void);
+extern void OrbitCam_GetTarget(void *out);
 extern void Port_MenuPage(int screen); /* port/src/gs_marker.c: widescreen menus */
 extern void Port_MenuFill(int on);
 extern void Port_MenuScene3D(int on);  /* port/src/headless.c: true widescreen 3D scene */
-extern f32 sinf(f32 x);
-extern f32 cosf(f32 x);
 #endif
 
 /* The screen's work (overlay .data, 0x3B0EB8). */
@@ -443,9 +452,9 @@ s32 Title_Run(s32 section) {
                     f32 yaw, pitch, dist;
 
                     if (!camCaptured) {
-                        Vec4 tgt;
-                        OrbitCam_GetTarget(&tgt);
-                        baseTargetY = tgt.y;
+                        f32 tgt[4];
+                        OrbitCam_GetTarget(tgt);
+                        baseTargetY = tgt[1];
                         baseDist = OrbitCam_GetDist();
                         if (baseDist < 1.5f) {
                             baseDist = 4.2f;

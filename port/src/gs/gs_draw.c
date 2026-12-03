@@ -2412,45 +2412,45 @@ static void sparking_ki_palette(int auraType, float r, float g, float b, float c
     }
 
     switch (kind) {
-    case 1: /* Super Saiyan / SSJ2 / SSJ3 — Blazing Sparking! ZERO Gold + Electric Cyan-White Bolts */
-        core[0] = 1.00f; core[1] = 0.84f; core[2] = 0.14f;
-        edge[0] = 1.00f; edge[1] = 0.44f; edge[2] = 0.00f;
-        spark[0] = 0.48f; spark[1] = 0.92f; spark[2] = 1.00f;
+    case 1: /* Super Saiyan / SSJ2 / SSJ3 — High-Contrast Canary Gold + Fiery Red-Orange Edge + Cyan Bolts */
+        core[0] = 1.00f; core[1] = 0.90f; core[2] = 0.00f;
+        edge[0] = 1.00f; edge[1] = 0.20f; edge[2] = 0.00f;
+        spark[0] = 0.34f; spark[1] = 0.91f; spark[2] = 1.00f;
         break;
-    case 2: /* Villain / Evil / Majin / Baby — Electric Purple-Violet */
-        core[0] = 0.74f; core[1] = 0.20f; core[2] = 1.00f;
-        edge[0] = 0.30f; edge[1] = 0.00f; edge[2] = 0.68f;
-        spark[0] = 1.00f; spark[1] = 0.46f; spark[2] = 0.92f;
+    case 2: /* Villain / Evil / Majin / Baby — Neon Magenta-Violet + Deep Dark Indigo Edge */
+        core[0] = 0.80f; core[1] = 0.14f; core[2] = 1.00f;
+        edge[0] = 0.16f; edge[1] = 0.00f; edge[2] = 0.44f;
+        spark[0] = 1.00f; spark[1] = 0.44f; spark[2] = 0.94f;
         break;
-    case 3: /* Legendary SSJ / Broly / Namekian — Radioactive Emerald */
-        core[0] = 0.30f; core[1] = 1.00f; core[2] = 0.22f;
-        edge[0] = 0.00f; edge[1] = 0.56f; edge[2] = 0.18f;
-        spark[0] = 0.74f; spark[1] = 1.00f; spark[2] = 0.48f;
+    case 3: /* Legendary SSJ / Broly / Namekian — Acid Neon Green + Deep Emerald Edge */
+        core[0] = 0.28f; core[1] = 1.00f; core[2] = 0.10f;
+        edge[0] = 0.00f; edge[1] = 0.40f; edge[2] = 0.07f;
+        spark[0] = 0.78f; spark[1] = 1.00f; spark[2] = 0.40f;
         break;
-    case 4: /* God Blue / Deep Cobalt */
-        core[0] = 0.02f; core[1] = 0.72f; core[2] = 1.00f;
-        edge[0] = 0.00f; edge[1] = 0.20f; edge[2] = 0.82f;
-        spark[0] = 0.50f; spark[1] = 0.92f; spark[2] = 1.00f;
+    case 4: /* God Blue — Electric Cyan + Deep Midnight Cobalt Edge */
+        core[0] = 0.00f; core[1] = 0.84f; core[2] = 1.00f;
+        edge[0] = 0.00f; edge[1] = 0.10f; edge[2] = 0.66f;
+        spark[0] = 0.54f; spark[1] = 0.94f; spark[2] = 1.00f;
         break;
-    case 5: /* SSJ4 / Kaio-Ken — Blazing Crimson + Golden Sparks */
-        core[0] = 1.00f; core[1] = 0.22f; core[2] = 0.14f;
-        edge[0] = 0.68f; edge[1] = 0.00f; edge[2] = 0.10f;
-        spark[0] = 1.00f; spark[1] = 0.84f; spark[2] = 0.26f;
+    case 5: /* SSJ4 / Kaio-Ken — Blazing Red-Yellow Core + Deep Blood Crimson Edge + Gold Sparks */
+        core[0] = 1.00f; core[1] = 0.20f; core[2] = 0.08f;
+        edge[0] = 0.48f; edge[1] = 0.00f; edge[2] = 0.04f;
+        spark[0] = 1.00f; spark[1] = 0.88f; spark[2] = 0.18f;
         break;
-    case 6: /* Warm Fiery Orange */
-        core[0] = 1.00f; core[1] = 0.56f; core[2] = 0.08f;
-        edge[0] = 0.82f; edge[1] = 0.18f; edge[2] = 0.00f;
-        spark[0] = 1.00f; spark[1] = 0.88f; spark[2] = 0.42f;
+    case 6: /* Warm Fiery Orange + Deep Scarlet Edge */
+        core[0] = 1.00f; core[1] = 0.62f; core[2] = 0.02f;
+        edge[0] = 0.72f; edge[1] = 0.06f; edge[2] = 0.00f;
+        spark[0] = 1.00f; spark[1] = 0.90f; spark[2] = 0.35f;
         break;
-    case 7: /* Rosé / Majin Buu Pink-Magenta */
-        core[0] = 1.00f; core[1] = 0.18f; core[2] = 0.56f;
-        edge[0] = 0.52f; edge[1] = 0.00f; edge[2] = 0.34f;
-        spark[0] = 1.00f; spark[1] = 0.64f; spark[2] = 0.86f;
+    case 7: /* Rosé / Majin Buu — Hot Pink-Crimson + Deep Dark Wine Edge */
+        core[0] = 1.00f; core[1] = 0.12f; core[2] = 0.48f;
+        edge[0] = 0.32f; edge[1] = 0.00f; edge[2] = 0.20f;
+        spark[0] = 1.00f; spark[1] = 0.58f; spark[2] = 0.82f;
         break;
-    default: /* Base Ki Charge — Sparking! ZERO White-Ice Core + Electric Sky Cyan + Cobalt Edge */
-        core[0] = 0.24f; core[1] = 0.78f; core[2] = 1.00f;
-        edge[0] = 0.04f; edge[1] = 0.30f; edge[2] = 0.98f;
-        spark[0] = 0.65f; spark[1] = 0.94f; spark[2] = 1.00f;
+    default: /* Base Ki Charge — High-Contrast Sky Cyan Center + Deep Royal Cobalt Blue Edge */
+        core[0] = 0.18f; core[1] = 0.91f; core[2] = 1.00f;
+        edge[0] = 0.00f; edge[1] = 0.14f; edge[2] = 0.94f;
+        spark[0] = 0.66f; spark[1] = 0.96f; spark[2] = 1.00f;
         break;
     }
 }
@@ -2519,8 +2519,8 @@ static void sparking_ki_add(int slot) {
     cy = (desc.scrCenterY - oy) / (float)GS_H;
     fx = (desc.scrFeetX - ox) / (float)GS_W;
     fy = (desc.scrFeetY - oy) / (float)GS_H;
-    rx = ki_clampf(desc.scrRadX / (float)GS_W, 0.028f, 0.24f) * ignScale;
-    ry = ki_clampf(desc.scrRadY / (float)GS_H, 0.048f, 0.34f) * ignScale;
+    rx = ki_clampf(desc.scrRadX / (float)GS_W, 0.032f, 0.30f) * ignScale;
+    ry = ki_clampf(desc.scrRadY / (float)GS_H, 0.056f, 0.42f) * ignScale;
     zNorm     = ki_clampf(desc.scrZ  / (gsZMax > 0.0f ? gsZMax : 16777215.0f), 0.0f, 1.0f);
     feetZNorm = ki_clampf(desc.feetZ / (gsZMax > 0.0f ? gsZMax : 16777215.0f), 0.0f, 1.0f);
     aspectX = ((float)Port_PageAspectMilli() / 1000.0f) * (448.0f / 512.0f);

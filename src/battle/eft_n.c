@@ -740,11 +740,11 @@ void EftAuraTask_Draw(EftNTask *task) {
                 cx = (minX + maxX) * 0.5f;
                 halfH = (maxY - minY) * 0.5f;
                 halfW = (maxX - minX) * 0.5f;
-                if (halfH < 32.0f) { halfH = 32.0f; }
-                cy = (minY + maxY) * 0.5f - halfH * 0.16f;
-                radY = halfH * 1.52f;
-                radX = halfW * 1.42f;
-                if (radX < radY * 0.62f) { radX = radY * 0.62f; }
+                if (halfH < 36.0f) { halfH = 36.0f; }
+                cy = (minY + maxY) * 0.5f - halfH * 0.24f;
+                radY = halfH * 1.92f;
+                radX = halfW * 1.75f;
+                if (radX < radY * 0.66f) { radX = radY * 0.66f; }
 
                 desc.objId = *objId;
                 desc.isCharging = activeNow ? 1 : 0;

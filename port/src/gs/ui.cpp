@@ -1631,7 +1631,6 @@ static void effects_tab(PortVideo &v) {
         int kiInt = PortKiFx_GetIntensity();
         int kiBolt = PortKiFx_GetLightning();
         bool kiDist = PortKiFx_GetDistort() != 0;
-        bool kiMax = PortKiFx_GetMaxAura() != 0;
         ImGui::Indent();
         if (ImGui::SliderInt("Intensidad de Ki", &kiInt, 50, 200, "%d%%", ImGuiSliderFlags_AlwaysClamp)) {
             PortKiFx_SetIntensity(kiInt);
@@ -1641,9 +1640,6 @@ static void effects_tab(PortVideo &v) {
         }
         if (ImGui::Checkbox("Distorsion de aire (Refraccion)", &kiDist)) {
             PortKiFx_SetDistort(kiDist ? 1 : 0);
-        }
-        if (ImGui::Checkbox("Aplicar tambien en aura MAX Power / Sparking", &kiMax)) {
-            PortKiFx_SetMaxAura(kiMax ? 1 : 0);
         }
         ImGui::Unindent();
     }

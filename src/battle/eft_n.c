@@ -675,30 +675,45 @@ void EftAuraTask_Draw(EftNTask *task) {
     if (PortKiFx_GetEnabled()) {
         s32 charging = EftCharge_IsActive(*objId) != 0;
         s32 bursting = (aura->burst == 1 || aura->burst == 2);
-        f32 visAlpha = aura->alpha * aura->unk50 * alpha;
-        s32 maxIdle = PortKiFx_GetMaxAura() && (aura->level >= 0.95f) && (visAlpha > 0.08f);
-        if (charging || bursting || maxIdle) {
-            Vec4 feetW, centerW, headW, sideW;
+        s32 activeNow = charging || bursting;
+        s32 tail = PortKiFx_StepTail(*objId, activeNow);
+        if (activeNow || tail) {
+            Vec4 feetW, centerW, headW, sideW, upW;
             EftNScr scrFeet, scrCenter, scrHead, scrSide;
-            f32 scale = aura->scale > 0.1f ? aura->scale : 1.0f;
-            f32 dy;
+            f32 h = BtlCharApi_GetHeight(*objId);
+            f32 upLen;
 
+            if (h < 8.0f) {
+                h = 19.35f;
+            }
             BtlCharApi_GetNodePos(*objId, 0, &feetW);
             feetW.w = 1.0f;
             centerW = aura->pos;
             centerW.w = 1.0f;
-            dy = centerW.y - feetW.y;
-            if (__builtin_fabsf(dy) < 12.0f) {
-                dy = 85.0f * scale;
-            }
-            headW.x = centerW.x + (centerW.x - feetW.x);
-            headW.y = centerW.y + dy * 1.15f;
-            headW.z = centerW.z + (centerW.z - feetW.z);
+            headW = aura->axis;
             headW.w = 1.0f;
 
-            sideW.x = centerW.x + gBtlCamView->world2view2.m[0][0] * (115.0f * scale);
-            sideW.y = centerW.y + gBtlCamView->world2view2.m[1][0] * (115.0f * scale);
-            sideW.z = centerW.z + gBtlCamView->world2view2.m[2][0] * (115.0f * scale);
+            upW.x = headW.x - feetW.x;
+            upW.y = headW.y - feetW.y;
+            upW.z = headW.z - feetW.z;
+            upLen = __builtin_sqrtf(upW.x * upW.x + upW.y * upW.y + upW.z * upW.z);
+            if (upLen < 4.0f) {
+                upW.x = 0.0f;
+                upW.y = 1.0f;
+                upW.z = 0.0f;
+                headW.x = centerW.x;
+                headW.y = centerW.y + h * 0.55f;
+                headW.z = centerW.z;
+            } else {
+                upW.x /= upLen;
+                upW.y /= upLen;
+                upW.z /= upLen;
+            }
+
+            /* Real BT3 world units (~19.35 tall): sleek 0.54*h lateral radius, NOT 115! */
+            sideW.x = centerW.x + gBtlCamView->world2view2.m[0][0] * (h * 0.54f);
+            sideW.y = centerW.y + gBtlCamView->world2view2.m[1][0] * (h * 0.54f);
+            sideW.z = centerW.z + gBtlCamView->world2view2.m[2][0] * (h * 0.54f);
             sideW.w = 1.0f;
 
             Vu0Cur_ProjectPoint(&scrCenter, &centerW);
@@ -711,20 +726,24 @@ void EftAuraTask_Draw(EftNTask *task) {
                 f32 cx = (f32)scrCenter.x / 16.0f;
                 f32 cy = (f32)scrCenter.y / 16.0f;
                 f32 fx = (scrFeet.z > 0 && scrFeet.x <= 0xFFF0) ? (f32)scrFeet.x / 16.0f : cx;
-                f32 fy = (scrFeet.z > 0 && scrFeet.y <= 0xFFF0) ? (f32)scrFeet.y / 16.0f : cy + 64.0f;
+                f32 fy = (scrFeet.z > 0 && scrFeet.y <= 0xFFF0) ? (f32)scrFeet.y / 16.0f : cy + 48.0f;
                 f32 hx = (scrHead.z > 0 && scrHead.x <= 0xFFF0) ? (f32)scrHead.x / 16.0f : cx;
-                f32 hy = (scrHead.z > 0 && scrHead.y <= 0xFFF0) ? (f32)scrHead.y / 16.0f : cy - 64.0f;
+                f32 hy = (scrHead.z > 0 && scrHead.y <= 0xFFF0) ? (f32)scrHead.y / 16.0f : cy - 48.0f;
                 f32 radX = (scrSide.z > 0 && scrSide.x <= 0xFFF0)
                     ? __builtin_fabsf(((f32)scrSide.x / 16.0f) - cx)
-                    : 52.0f;
-                f32 radY = __builtin_fabsf(fy - hy) * 0.68f;
-                f32 cSum, eSum, sSum;
+                    : 36.0f;
+                f32 radY = __builtin_fabsf(fy - hy) * 0.64f;
+                f32 visAlpha = aura->alpha * aura->unk50 * alpha;
                 s32 slot;
 
-                if (radX < 28.0f) { radX = 28.0f; }
-                if (radY < 48.0f) { radY = 48.0f; }
-                if (radX < radY * 0.48f) { radX = radY * 0.48f; }
+                if (radX < 20.0f) { radX = 20.0f; }
+                if (radY < 34.0f) { radY = 34.0f; }
+                if (radX < radY * 0.46f) { radX = radY * 0.46f; }
 
+                desc.objId = *objId;
+                desc.isCharging = activeNow ? 1 : 0;
+                desc.isBurst = bursting ? 1 : 0;
+                desc.auraType = aura->type;
                 desc.scrCenterX = cx;
                 desc.scrCenterY = cy;
                 desc.scrFeetX = fx;
@@ -734,50 +753,44 @@ void EftAuraTask_Draw(EftNTask *task) {
                 desc.scrRadX = radX;
                 desc.scrRadY = radY;
                 desc.scrZ = (f32)scrCenter.z;
-
+                desc.feetZ = (scrFeet.z > 0) ? (f32)scrFeet.z : (f32)scrCenter.z;
                 desc.coreR = aura->colorStart.x;
                 desc.coreG = aura->colorStart.y;
                 desc.coreB = aura->colorStart.z;
-                cSum = desc.coreR + desc.coreG + desc.coreB;
-                if (cSum < 0.15f) {
-                    desc.coreR = 0.35f; desc.coreG = 0.88f; desc.coreB = 1.0f;
-                }
 
-                desc.edgeR = aura->colorEnd.x;
-                desc.edgeG = aura->colorEnd.y;
-                desc.edgeB = aura->colorEnd.z;
-                eSum = desc.edgeR + desc.edgeG + desc.edgeB;
-                if (eSum < 0.15f) {
-                    desc.edgeR = desc.coreR * 0.55f;
-                    desc.edgeG = desc.coreG * 0.55f;
-                    desc.edgeB = desc.coreB * 0.85f;
+                if (activeNow && visAlpha < 0.90f) {
+                    visAlpha = 0.90f;
                 }
-
-                desc.sparkR = aura->sparkColor[0].x;
-                desc.sparkG = aura->sparkColor[0].y;
-                desc.sparkB = aura->sparkColor[0].z;
-                sSum = desc.sparkR + desc.sparkG + desc.sparkB;
-                if (sSum < 0.15f) {
-                    desc.sparkR = 0.70f + desc.coreR * 0.30f;
-                    desc.sparkG = 0.85f + desc.coreG * 0.15f;
-                    desc.sparkB = 0.90f + desc.coreB * 0.10f;
+                if (visAlpha > 1.0f) {
+                    visAlpha = 1.0f;
                 }
-
-                if (charging || bursting) {
-                    if (visAlpha < 0.85f) { visAlpha = 0.85f; }
-                }
-                if (visAlpha > 1.0f) { visAlpha = 1.0f; }
                 desc.alpha = visAlpha * alpha;
                 desc.chargeLevel = charging ? (0.45f + aura->level * 0.55f) : aura->level;
-                if (desc.chargeLevel > 1.0f) { desc.chargeLevel = 1.0f; }
+                if (desc.chargeLevel > 1.0f) {
+                    desc.chargeLevel = 1.0f;
+                }
                 desc.burstAmount = bursting ? (aura->burst == 1 ? 1.0f : 0.72f) : 0.0f;
-                desc.auraType = (f32)aura->type;
-                desc.isCharging = (charging || bursting) ? 1 : 0;
+
+                /* Orthonormal 3D camera basis from world2view2 (columns 0, 1, 2) + fighter worldUp */
+                desc.camRight[0] = gBtlCamView->world2view2.m[0][0];
+                desc.camRight[1] = gBtlCamView->world2view2.m[1][0];
+                desc.camRight[2] = gBtlCamView->world2view2.m[2][0];
+                desc.camUp[0]    = gBtlCamView->world2view2.m[0][1];
+                desc.camUp[1]    = gBtlCamView->world2view2.m[1][1];
+                desc.camUp[2]    = gBtlCamView->world2view2.m[2][1];
+                desc.camFwd[0]   = gBtlCamView->world2view2.m[0][2];
+                desc.camFwd[1]   = gBtlCamView->world2view2.m[1][2];
+                desc.camFwd[2]   = gBtlCamView->world2view2.m[2][2];
+                desc.worldUp[0]  = upW.x;
+                desc.worldUp[1]  = upW.y;
+                desc.worldUp[2]  = upW.z;
 
                 slot = PortKiFx_PushDesc(&desc);
                 Port_GsMarker(PORT_FX_SPARKING_KI_MASK | (slot & (PORT_KI_RING_SIZE - 1)));
-                Vu0Cur_Pop();
-                return;
+                if (activeNow) {
+                    Vu0Cur_Pop();
+                    return;
+                }
             }
         }
     }

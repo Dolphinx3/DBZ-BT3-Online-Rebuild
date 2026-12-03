@@ -2367,17 +2367,105 @@ static void grade_add(void) {
 GsKiPass gsKiPasses[GS_KI_MAX];
 int gsKiPassCount = 0;
 
+typedef struct KiAnimState {
+    int active;
+    uint32_t startMs;
+    uint32_t stopMs;
+    uint32_t lastSeenMs;
+} KiAnimState;
+static KiAnimState sKiAnim[8];
+
 static float ki_clampf(float v, float lo, float hi) {
     return v < lo ? lo : v > hi ? hi : v;
+}
+
+/* Maps BT3 aura->type (0..10) + raw colorStart hue to authentic Dragon Ball: Sparking! ZERO UE5 palettes. */
+static void sparking_ki_palette(int auraType, float r, float g, float b, float core[3], float edge[3], float spark[3]) {
+    int kind = 0; /* 0: Base Cyan, 1: SSJ Gold, 2: Villain Purple, 3: Broly Green, 4: God Blue, 5: SSJ4/Kaioken Crimson, 6: Orange, 7: Rose Pink */
+    if (auraType == 1) { kind = 1; }
+    else if (auraType == 2) { kind = 2; }
+    else if (auraType == 3) { kind = 3; }
+    else if (auraType == 4) { kind = 4; }
+    else if (auraType == 5 || auraType == 8 || auraType == 9 || auraType == 10) { kind = 5; }
+    else if (auraType == 6) { kind = 6; }
+    else if (auraType == 7) { kind = 7; }
+    else {
+        /* Fallback hue classification from BT3 raw colorStart */
+        float mx = r > g ? (r > b ? r : b) : (g > b ? g : b);
+        float mn = r < g ? (r < b ? r : b) : (g < b ? g : b);
+        float sat = mx > 0.05f ? (mx - mn) / mx : 0.0f;
+        if (sat < 0.22f) {
+            kind = 0; /* Base white/cyan */
+        } else if (r > 0.7f && g > 0.55f && b < 0.45f) {
+            kind = 1; /* Gold */
+        } else if (r > 0.65f && g < 0.35f && b < 0.35f) {
+            kind = 5; /* Crimson */
+        } else if (g > 0.6f && g > r * 1.15f && g > b * 1.15f) {
+            kind = 3; /* Green */
+        } else if (r > 0.55f && b > 0.55f && g < 0.45f) {
+            kind = (r > b * 1.15f) ? 7 : 2; /* Pink vs Purple */
+        } else if (b > 0.6f && b > r * 1.2f) {
+            kind = (g > 0.55f) ? 0 : 4; /* Cyan vs God Blue */
+        } else if (r > 0.7f && g > 0.3f && b < 0.3f) {
+            kind = 6; /* Orange */
+        }
+    }
+
+    switch (kind) {
+    case 1: /* Super Saiyan / SSJ2 / SSJ3 — Blazing Sparking! ZERO Gold + Electric Cyan-White Bolts */
+        core[0] = 1.00f; core[1] = 0.84f; core[2] = 0.14f;
+        edge[0] = 1.00f; edge[1] = 0.44f; edge[2] = 0.00f;
+        spark[0] = 0.48f; spark[1] = 0.92f; spark[2] = 1.00f;
+        break;
+    case 2: /* Villain / Evil / Majin / Baby — Electric Purple-Violet */
+        core[0] = 0.74f; core[1] = 0.20f; core[2] = 1.00f;
+        edge[0] = 0.30f; edge[1] = 0.00f; edge[2] = 0.68f;
+        spark[0] = 1.00f; spark[1] = 0.46f; spark[2] = 0.92f;
+        break;
+    case 3: /* Legendary SSJ / Broly / Namekian — Radioactive Emerald */
+        core[0] = 0.30f; core[1] = 1.00f; core[2] = 0.22f;
+        edge[0] = 0.00f; edge[1] = 0.56f; edge[2] = 0.18f;
+        spark[0] = 0.74f; spark[1] = 1.00f; spark[2] = 0.48f;
+        break;
+    case 4: /* God Blue / Deep Cobalt */
+        core[0] = 0.02f; core[1] = 0.72f; core[2] = 1.00f;
+        edge[0] = 0.00f; edge[1] = 0.20f; edge[2] = 0.82f;
+        spark[0] = 0.50f; spark[1] = 0.92f; spark[2] = 1.00f;
+        break;
+    case 5: /* SSJ4 / Kaio-Ken — Blazing Crimson + Golden Sparks */
+        core[0] = 1.00f; core[1] = 0.22f; core[2] = 0.14f;
+        edge[0] = 0.68f; edge[1] = 0.00f; edge[2] = 0.10f;
+        spark[0] = 1.00f; spark[1] = 0.84f; spark[2] = 0.26f;
+        break;
+    case 6: /* Warm Fiery Orange */
+        core[0] = 1.00f; core[1] = 0.56f; core[2] = 0.08f;
+        edge[0] = 0.82f; edge[1] = 0.18f; edge[2] = 0.00f;
+        spark[0] = 1.00f; spark[1] = 0.88f; spark[2] = 0.42f;
+        break;
+    case 7: /* Rosé / Majin Buu Pink-Magenta */
+        core[0] = 1.00f; core[1] = 0.18f; core[2] = 0.56f;
+        edge[0] = 0.52f; edge[1] = 0.00f; edge[2] = 0.34f;
+        spark[0] = 1.00f; spark[1] = 0.64f; spark[2] = 0.86f;
+        break;
+    default: /* Base Ki Charge — Sparking! ZERO White-Ice Core + Electric Sky Cyan + Cobalt Edge */
+        core[0] = 0.24f; core[1] = 0.78f; core[2] = 1.00f;
+        edge[0] = 0.04f; edge[1] = 0.30f; edge[2] = 0.98f;
+        spark[0] = 0.65f; spark[1] = 0.94f; spark[2] = 1.00f;
+        break;
+    }
 }
 
 static void sparking_ki_add(int slot) {
     extern int Port_PageAspectMilli(void);
     PortKiDesc desc;
     GsDraw d;
+    KiAnimState *an;
     uint64_t sc = gGs.scissor[0];
-    int tg, sx0, sy0, sx1, sy1;
-    float ox, oy, cx, cy, fx, fy, hy, rx, ry, zNorm, aspectX, timeSec;
+    uint32_t nowMs;
+    int tg, sx0, sy0, sx1, sy1, fid;
+    float ox, oy, cx, cy, fx, fy, rx, ry, zNorm, feetZNorm, aspectX, timeSec;
+    float ignScale = 1.0f, ignAlpha = 1.0f, ignWave = 1.0f;
+    float core[3], edge[3], spark[3];
     float *u;
 
     if (!PortKiFx_GetEnabled() || gsDrawCount == MAX_DRAWS || gsKiPassCount >= GS_KI_MAX) {
@@ -2388,18 +2476,55 @@ static void sparking_ki_add(int slot) {
     if (tg < 0) {
         return;
     }
+
+    nowMs = (uint32_t)SDL_GetTicks();
+    fid = desc.objId & 7;
+    an = &sKiAnim[fid];
+    if (desc.isCharging) {
+        /* If fighter wasn't charging (or >250ms gap), start fresh exponential ignition! */
+        if (!an->active || (nowMs - an->lastSeenMs) > 250u) {
+            an->active = 1;
+            an->startMs = nowMs;
+        }
+        an->lastSeenMs = nowMs;
+        {
+            float age = (float)(nowMs - an->startMs) * 0.001f;
+            float dPeak = age - 0.16f;
+            ignAlpha = ki_clampf(1.0f - expf(-6.2f * age), 0.0f, 1.0f);
+            ignScale = 0.22f + 0.78f * (1.0f - expf(-5.4f * age)) + 0.10f * expf(-28.0f * dPeak * dPeak);
+            ignWave  = ki_clampf(age / 0.36f, 0.0f, 1.0f);
+        }
+    } else {
+        /* Smooth exponential release dissipation after letting go of Ki Charge */
+        if (an->active) {
+            an->active = 0;
+            an->stopMs = nowMs;
+        }
+        {
+            float relAge = (float)(nowMs - an->stopMs) * 0.001f;
+            ignAlpha = expf(-11.0f * relAge);
+            ignScale = 1.0f - 0.22f * ki_clampf(relAge / 0.24f, 0.0f, 1.0f);
+            ignWave  = 1.0f;
+            if (ignAlpha < 0.015f) {
+                return;
+            }
+        }
+    }
+
+    sparking_ki_palette(desc.auraType, desc.coreR, desc.coreG, desc.coreB, core, edge, spark);
+
     ox = (float)(gGs.xyoffset[0] & 0xFFFF) / 16.0f;
     oy = (float)((gGs.xyoffset[0] >> 32) & 0xFFFF) / 16.0f;
     cx = (desc.scrCenterX - ox) / (float)GS_W;
     cy = (desc.scrCenterY - oy) / (float)GS_H;
     fx = (desc.scrFeetX - ox) / (float)GS_W;
     fy = (desc.scrFeetY - oy) / (float)GS_H;
-    hy = (desc.scrHeadY - oy) / (float)GS_H;
-    rx = ki_clampf(desc.scrRadX / (float)GS_W, 0.025f, 0.24f);
-    ry = ki_clampf(desc.scrRadY / (float)GS_H, 0.045f, 0.34f);
-    zNorm = ki_clampf(desc.scrZ / (gsZMax > 0.0f ? gsZMax : 16777215.0f), 0.0f, 1.0f);
+    rx = ki_clampf(desc.scrRadX / (float)GS_W, 0.018f, 0.16f) * ignScale;
+    ry = ki_clampf(desc.scrRadY / (float)GS_H, 0.032f, 0.26f) * ignScale;
+    zNorm     = ki_clampf(desc.scrZ  / (gsZMax > 0.0f ? gsZMax : 16777215.0f), 0.0f, 1.0f);
+    feetZNorm = ki_clampf(desc.feetZ / (gsZMax > 0.0f ? gsZMax : 16777215.0f), 0.0f, 1.0f);
     aspectX = ((float)Port_PageAspectMilli() / 1000.0f) * (448.0f / 512.0f);
-    timeSec = (float)((double)(SDL_GetTicks() % 3600000ULL) * 0.001);
+    timeSec = (float)((double)(nowMs % 3600000u) * 0.001);
 
     sx0 = (int)(sc & 0x7FF);
     sy0 = (int)((sc >> 32) & 0x7FF);
@@ -2410,12 +2535,12 @@ static void sparking_ki_add(int slot) {
     }
 
     u = gsKiPasses[gsKiPassCount].u;
-    u[0]  = cx;  u[1]  = cy;  u[2]  = rx;  u[3]  = ry;
-    u[4]  = fx;  u[5]  = fy;  u[6]  = hy;  u[7]  = zNorm;
-    u[8]  = desc.coreR;  u[9]  = desc.coreG;  u[10] = desc.coreB;  u[11] = desc.alpha;
-    u[12] = desc.edgeR;  u[13] = desc.edgeG;  u[14] = desc.edgeB;  u[15] = desc.auraType;
-    u[16] = desc.sparkR; u[17] = desc.sparkG; u[18] = desc.sparkB;
-    u[19] = (desc.chargeLevel > 0.5f || desc.burstAmount > 0.1f) ? 1.15f : 0.75f;
+    u[0]  = cx;      u[1]  = cy;      u[2]  = rx;        u[3]  = ry;
+    u[4]  = fx;      u[5]  = fy;      u[6]  = feetZNorm; u[7]  = zNorm;
+    u[8]  = core[0]; u[9]  = core[1]; u[10] = core[2];   u[11] = desc.alpha * ignAlpha;
+    u[12] = edge[0]; u[13] = edge[1]; u[14] = edge[2];   u[15] = ignScale;
+    u[16] = spark[0];u[17] = spark[1];u[18] = spark[2];
+    u[19] = (desc.chargeLevel > 0.5f || desc.burstAmount > 0.1f) ? 1.15f : 0.80f;
     u[20] = timeSec;
     u[21] = desc.chargeLevel;
     u[22] = desc.burstAmount;
@@ -2423,11 +2548,15 @@ static void sparking_ki_add(int slot) {
     u[24] = PortKiFx_GetDistort() ? 1.0f : 0.0f;
     u[25] = (float)PortKiFx_GetLightning() / 100.0f;
     u[26] = aspectX;
-    u[27] = desc.isCharging ? 1.0f : 0.0f;
+    u[27] = ignWave;
     u[28] = (float)sx0 / (float)GS_W;
     u[29] = (float)sy0 / (float)GS_H;
     u[30] = (float)sx1 / (float)GS_W;
     u[31] = (float)sy1 / (float)GS_H;
+    u[32] = desc.camRight[0]; u[33] = desc.camRight[1]; u[34] = desc.camRight[2]; u[35] = 0.0f;
+    u[36] = desc.camUp[0];    u[37] = desc.camUp[1];    u[38] = desc.camUp[2];    u[39] = 0.0f;
+    u[40] = desc.camFwd[0];   u[41] = desc.camFwd[1];   u[42] = desc.camFwd[2];   u[43] = 0.0f;
+    u[44] = desc.worldUp[0];  u[45] = desc.worldUp[1];  u[46] = desc.worldUp[2];  u[47] = 1.0f;
 
     gsNative++;
     memset(&d, 0, sizeof(d));

@@ -78,7 +78,7 @@ extern int gsGradeLightCount[GS_LIGHT_SETS];
 
 /* Sparking! ZERO Ki Charge Barrier & Aura native GPU pass (d->native == 7, shaders/sparking.frag). */
 #define GS_KI_MAX 16
-typedef struct GsKiPass { float u[32]; } GsKiPass;
+typedef struct GsKiPass { float u[48]; } GsKiPass;
 extern GsKiPass gsKiPasses[GS_KI_MAX];
 extern int gsKiPassCount;
 

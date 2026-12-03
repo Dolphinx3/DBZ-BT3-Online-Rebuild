@@ -13,8 +13,8 @@ static int sEnabled   = -1;
 static int sIntensity = -1;
 static int sDistort   = -1;
 static int sLightning = -1;
-static int sMaxAura   = -1;
 
+static int sTailFrames[8];
 static PortKiDesc sRing[PORT_KI_RING_SIZE];
 static unsigned   sRingHead = 0;
 
@@ -86,20 +86,17 @@ void PortKiFx_SetLightning(int pct) {
     Port_SettingsWrite();
 }
 
-int PortKiFx_GetMaxAura(void) {
-    int v = __atomic_load_n(&sMaxAura, __ATOMIC_ACQUIRE);
-    if (v < 0) {
-        v = Port_Setting("sparking_ki_max_aura", 1) != 0 ? 1 : 0;
-        __atomic_store_n(&sMaxAura, v, __ATOMIC_RELEASE);
+int PortKiFx_StepTail(int objId, int activeNow) {
+    int slot = objId & 7;
+    if (activeNow) {
+        sTailFrames[slot] = 8; /* ~0.26s smooth dissipation after releasing Ki charge */
+        return 0;
     }
-    return v;
-}
-
-void PortKiFx_SetMaxAura(int on) {
-    int v = on ? 1 : 0;
-    __atomic_store_n(&sMaxAura, v, __ATOMIC_RELEASE);
-    Port_SettingSave("sparking_ki_max_aura", v);
-    Port_SettingsWrite();
+    if (sTailFrames[slot] > 0) {
+        sTailFrames[slot]--;
+        return 1;
+    }
+    return 0;
 }
 
 int PortKiFx_PushDesc(const PortKiDesc *desc) {

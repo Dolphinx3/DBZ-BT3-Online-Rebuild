@@ -2529,10 +2529,10 @@ static void sparking_ki_add(int slot) {
         an->lastSeenMs = nowMs;
         {
             float age = (float)(nowMs - an->startMs) * 0.001f;
-            float dPeak = age - 0.16f;
-            ignAlpha = ki_clampf(1.0f - expf(-6.2f * age), 0.0f, 1.0f);
-            ignScale = 0.22f + 0.78f * (1.0f - expf(-5.4f * age)) + 0.10f * expf(-28.0f * dPeak * dPeak);
-            ignWave  = ki_clampf(age / 0.36f, 0.0f, 1.0f);
+            float dPeak = age - 0.11f;
+            ignAlpha = ki_clampf(1.0f - expf(-9.5f * age), 0.0f, 1.0f);
+            ignScale = 0.24f + 0.76f * (1.0f - expf(-8.4f * age)) + 0.14f * expf(-42.0f * dPeak * dPeak);
+            ignWave  = ki_clampf(age / 0.24f, 0.0f, 1.0f);
         }
     } else {
         /* Smooth exponential release dissipation after letting go of Ki Charge */
@@ -2575,8 +2575,8 @@ static void sparking_ki_add(int slot) {
         rx *= ignScale;
         ry *= ignScale;
     }
-    /* Anchor bottom of flame column strictly to fighter boots at every scale and ignition step */
-    cy = fy - ry * 0.85f;
+    /* Anchor visible rounded flame base firmly around fighter boots/soles (not floating at shins) */
+    cy = fy - ry * 0.62f;
     zNorm     = ki_clampf(desc.scrZ  / (gsZMax > 0.0f ? gsZMax : 16777215.0f), 0.0f, 1.0f);
     feetZNorm = ki_clampf(desc.feetZ / (gsZMax > 0.0f ? gsZMax : 16777215.0f), 0.0f, 1.0f);
     timeSec = (float)((double)(nowMs % 3600000u) * 0.001);

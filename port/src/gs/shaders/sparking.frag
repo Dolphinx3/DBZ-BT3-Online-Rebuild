@@ -72,67 +72,69 @@ float dirRidge(vec2 dir, float freqA, float yTerm, float seed) {
     return 1.0 - abs((a + b) - 1.0);
 }
 
-// Multi-pronged towering jagged crown height — smooth center + sharp multi-horn ring (zero floating diamonds)
-float crownHeight(vec2 xz, float r, float scrollY) {
-    vec2 sdir = xz / sqrt(r * r + 0.16);
-    float h1 = pow(dirRidge(sdir, 3.6, -scrollY * 0.40, 1.4), 1.35);
-    float h2 = pow(dirRidge(sdir, 6.8, -scrollY * 0.65, 9.2), 1.65);
-    float h3 = pow(dirRidge(sdir, 11.0, -scrollY * 0.90, 21.7), 1.95) * smoothstep(0.18, 0.52, r);
-    float crest = 0.24 * exp(-r * r * 2.2);
-    return 0.60 + crest + h1 * 0.50 + h2 * 0.34 + h3 * 0.18;
+// Multi-pronged towering razor-sharp crown height — fast whipping anime spears (zero apex whiskers)
+float crownHeight(vec2 xz, float r, float scrollY, float t) {
+    vec2 sdir = xz / sqrt(r * r + 0.15);
+    float h1 = pow(dirRidge(sdir, 4.2, -scrollY * 0.58, 1.4), 1.65);
+    float h2 = pow(dirRidge(sdir, 8.2, -scrollY * 0.92, 9.2), 1.95);
+    float h3 = pow(dirRidge(sdir, 13.5, -scrollY * 1.25, 21.7), 2.25) * smoothstep(0.16, 0.48, r);
+    float crest = 0.28 * exp(-r * r * 2.1);
+    float whip = 0.06 * sin(t * 42.0 + r * 5.0);
+    return 0.52 + crest + h1 * 0.62 + h2 * 0.42 + h3 * 0.24 + whip;
 }
 
-// 3 aggressive jagged upward-sweeping flame blade layers carving deep notches & flaring tongues
+// 3 aggressive high-velocity upward-sweeping flame blade layers carving deep razor notches
 float flameBlades(vec3 pos, float scrollY) {
     float r = length(pos.xz);
     vec2 sdir = safeDirXZ(pos.xz, r);
-    float sw = (cylNoise(pos, 2.5, 0.52, scrollY * 0.85) - 0.5) * 0.38;
+    float sw = (cylNoise(pos, 2.9, 0.58, scrollY * 1.15) - 0.5) * 0.46;
     float cs = cos(sw);
     float sn = sin(sw);
     vec2 dW = vec2(sdir.x * cs - sdir.y * sn, sdir.x * sn + sdir.y * cs);
-    float f1 = pow(dirRidge(dW, 4.4,  pos.y * 0.48 - scrollY * 0.95, 2.3), 1.45);
-    float f2 = pow(dirRidge(dW, 8.8,  pos.y * 0.82 - scrollY * 1.30, 13.1), 1.70);
-    float f3 = pow(dirRidge(dW, 14.5, pos.y * 1.15 - scrollY * 1.62, 29.4), 1.95) * smoothstep(0.16, 0.45, r);
-    return f1 * 0.54 + f2 * 0.36 + f3 * 0.24;
+    float f1 = pow(dirRidge(dW, 5.2,  pos.y * 0.52 - scrollY * 1.18, 2.3), 1.65);
+    float f2 = pow(dirRidge(dW, 10.6, pos.y * 0.88 - scrollY * 1.62, 13.1), 1.90);
+    float f3 = pow(dirRidge(dW, 17.5, pos.y * 1.25 - scrollY * 2.10, 29.4), 2.15) * smoothstep(0.15, 0.44, r);
+    return f1 * 0.56 + f2 * 0.38 + f3 * 0.28;
 }
 
 // Tall heroic Sparking! ZERO flame pillar silhouette:
-// Sleek rounded base tightly cradling boots (y = -0.88), athletic flaring torso/shoulders,
+// Full rounded power base cradling boots firmly (y = -0.92), fierce jagged torso/shoulders,
 // towering sharp multi-horn flame crown roaring straight up.
 float auraSpineR(float yNorm) {
-    float base = smoothstep(-0.90, -0.36, yNorm);
-    float flare = 1.0 + 0.14 * exp(-pow((yNorm + 0.05) * 2.2, 2.0));
-    float taper = pow(max(0.0, 1.0 - smoothstep(-0.08, 1.06, yNorm)), 0.72);
-    return (0.20 + 0.62 * base) * flare * mix(0.12, 1.0, taper);
+    float base = smoothstep(-0.94, -0.44, yNorm);
+    float flare = 1.0 + 0.16 * exp(-pow((yNorm + 0.08) * 2.2, 2.0));
+    float taper = pow(max(0.0, 1.0 - smoothstep(-0.10, 1.06, yNorm)), 0.74);
+    return (0.28 + 0.56 * base) * flare * mix(0.12, 1.0, taper);
 }
 
 float evalSparkingFlame3D(vec3 P, float t, float riseSpeed) {
     float rXZ = length(P.xz);
     float scrollY = t * riseSpeed;
-    float topH = crownHeight(P.xz, rXZ, scrollY);
-    float yNorm = P.y < 0.0 ? P.y : (P.y / max(topH, 0.48));
-    float botEnv = smoothstep(-0.92, -0.48, P.y);
-    float topEnv = 1.0 - smoothstep(0.46, 1.05, yNorm);
+    float roar = 1.0 + 0.048 * sin(t * 44.0) + 0.026 * sin(t * 71.0);
+    float topH = crownHeight(P.xz, rXZ, scrollY, t) * roar;
+    float yNorm = P.y < 0.0 ? P.y : (P.y / max(topH, 0.46));
+    float botEnv = smoothstep(-0.95, -0.56, P.y);
+    float topEnv = 1.0 - smoothstep(0.42, 1.05, yNorm);
     float vertEnv = botEnv * topEnv;
     if (vertEnv <= 0.004) {
         return 0.0;
     }
 
     float blades = flameBlades(P, scrollY);
-    float spikeAmt = mix(0.48, 0.96, smoothstep(-0.52, 0.55, yNorm)) * (1.0 - 0.25 * smoothstep(0.78, 1.05, yNorm));
-    float wingR = auraSpineR(yNorm) * clamp(0.64 + (blades - 0.20) * 1.06 * spikeAmt, 0.28, 1.44);
-    float radial = rXZ / max(wingR, 0.055);
+    float spikeAmt = mix(0.58, 1.16, smoothstep(-0.56, 0.54, yNorm)) * (1.0 - 0.22 * smoothstep(0.78, 1.05, yNorm));
+    float wingR = auraSpineR(yNorm) * clamp(0.54 + (blades - 0.20) * 1.24 * spikeAmt, 0.22, 1.56) * roar;
+    float radial = rXZ / max(wingR, 0.052);
 
     vec2 sdir = safeDirXZ(P.xz, rXZ);
-    float flankRidge = pow(dirRidge(sdir, 6.4, (P.y + 0.30) * 0.32 - scrollY * 0.58, 41.0), 2.3);
-    float flankH = 0.38 + flankRidge * 0.78;
+    float flankRidge = pow(dirRidge(sdir, 7.8, (P.y + 0.30) * 0.36 - scrollY * 0.95, 41.0), 2.45);
+    float flankH = 0.40 + flankRidge * 0.84;
     float flankEnv = botEnv * (1.0 - smoothstep(flankH - 0.22, flankH + 0.12, P.y));
-    float flankR = auraSpineR(yNorm) * (0.86 + flankRidge * 0.42 * smoothstep(-0.62, 0.18, P.y) *
+    float flankR = auraSpineR(yNorm) * (0.86 + flankRidge * 0.56 * smoothstep(-0.66, 0.16, P.y) *
                    (1.0 - smoothstep(flankH - 0.28, flankH + 0.14, P.y)));
-    float dMain = (1.0 - radial) * (0.68 + 0.44 * blades) * vertEnv;
-    float dFlank = (1.0 - rXZ / max(flankR, 0.06)) * flankEnv * smoothstep(1.42, 0.85, radial) * 0.74;
-    float d = smax(max(0.0, dMain), max(0.0, dFlank), 0.09);
-    return max(0.0, d * 1.48);
+    float dMain = (1.0 - radial) * (0.66 + 0.48 * blades) * vertEnv;
+    float dFlank = (1.0 - rXZ / max(flankR, 0.058)) * flankEnv * smoothstep(1.36, 0.82, radial) * 0.78;
+    float d = smax(max(0.0, dMain), max(0.0, dFlank), 0.075);
+    return max(0.0, d * 1.52);
 }
 
 // Piecewise-linear zigzag displacement for crisp anime lightning bolts
@@ -240,7 +242,7 @@ void main() {
         float sDisc = sqrt(disc);
         float tNear = (-B - sDisc) / A;
         float tFar  = (-B + sDisc) / A;
-        float riseSpeed = 5.4 + charge * 2.8 + burst * 2.4;
+        float riseSpeed = 13.5 + charge * 8.5 + burst * 7.0;
 
         // 10-step uniform smooth 3D raymarch (zero per-pixel random noise -> razor-clean anime cel edges)
         float maxD = 0.0;
@@ -251,7 +253,7 @@ void main() {
             float frac = (float(s) + 0.5) / 10.0;
             vec3 P = ro + rd * mix(tNear, tFar, frac);
             float d = evalSparkingFlame3D(P, t, riseSpeed);
-            maxD = smax(maxD, d, 0.055);
+            maxD = smax(maxD, d, 0.048);
             float w = d * d * d;
             bestP += P * w;
             wSum += w;
@@ -260,12 +262,12 @@ void main() {
         bestP = wSum > 0.0002 ? (bestP / wSum) : (ro + rd * ((tNear + tFar) * 0.5));
         float dVol = max(maxD * 0.92, sumD * 0.19);
 
-        // Flame-shaped heat-wave air refraction
+        // High-speed boiling flame heat-wave air refraction
         if (p.cfg.x > 0.01 && dVol > 0.06) {
             float heatMask = smoothstep(0.06, 0.34, dVol) * vis * (1.0 - onFighter * 0.85);
-            float n1 = cylNoise(bestP, 3.0, 1.4, t * 4.8) - 0.5;
-            float n2 = cylNoise(bestP + vec3(0.3, 0.2, -0.3), 3.0, 1.4, t * 4.8) - 0.5;
-            vec2 off = vec2(n1, n2) * 0.0075 * heatMask * p.cfg.x;
+            float n1 = cylNoise(bestP, 3.2, 1.5, t * 14.5) - 0.5;
+            float n2 = cylNoise(bestP + vec3(0.3, 0.2, -0.3), 3.2, 1.5, t * 14.5) - 0.5;
+            vec2 off = vec2(n1, n2) * 0.0085 * heatMask * p.cfg.x;
             vec2 rUv = clamp(vUv + off, scMin, scMax);
             if ((texture(depthTex, rUv).r - fighterDepth) / depthDenom < 0.16) {
                 sceneCol = texture(srcTex, rUv).rgb;
@@ -273,48 +275,49 @@ void main() {
         }
 
         // ---- Crisp 3-Band High-Contrast Sparking! ZERO Anime Cel Flames ----
-        float bandOuter = smoothstep(0.16, 0.195, dVol);
-        float bandMid   = smoothstep(0.37, 0.415, dVol);
-        float coreTongue = cylNoise(bestP, 5.8, 0.65, t * riseSpeed * 1.18);
-        float coreField = dVol * (1.04 - 0.50 * smoothstep(-0.55, 0.78, bestP.y)) + (coreTongue - 0.48) * 0.26;
-        float bandCore  = smoothstep(0.72, 0.775, coreField) * bandMid;
+        float bandOuter = smoothstep(0.16, 0.19, dVol);
+        float bandMid   = smoothstep(0.37, 0.41, dVol);
+        float coreTongue = cylNoise(bestP, 7.2, 0.72, t * riseSpeed * 1.25);
+        float coreField = dVol * (1.04 - 0.52 * smoothstep(-0.58, 0.78, bestP.y)) + (coreTongue - 0.48) * 0.34;
+        float bandCore  = smoothstep(0.71, 0.76, coreField) * bandMid;
 
-        // Vertical dark-ink brushstroke crevices slashing upward between spikes
-        float streakA = 1.0 - abs(cylNoise(bestP, 6.8, 0.52, t * riseSpeed * 1.10) * 2.0 - 1.0);
-        float streakB = 1.0 - abs(cylNoise(bestP, 12.2, 0.75, t * riseSpeed * 1.38) * 2.0 - 1.0);
-        float inkRim  = smoothstep(0.32, 0.355, dVol) * (1.0 - smoothstep(0.38, 0.415, dVol));
-        float inkSlash = bandMid * (1.0 - bandCore * 0.88) * smoothstep(0.77, 0.89, streakA * 0.65 + streakB * 0.45);
-        float celInk = clamp(inkRim * 0.76 + inkSlash * mix(0.50, 0.72, isDarkInk), 0.0, 1.0);
+        // Sharper vertical dark-ink brushstroke crevices slashing upward between spikes
+        float streakA = 1.0 - abs(cylNoise(bestP, 7.6, 0.56, t * riseSpeed * 1.18) * 2.0 - 1.0);
+        float streakB = 1.0 - abs(cylNoise(bestP, 13.8, 0.82, t * riseSpeed * 1.48) * 2.0 - 1.0);
+        float inkRim  = smoothstep(0.32, 0.35, dVol) * (1.0 - smoothstep(0.38, 0.41, dVol));
+        float inkSlash = bandMid * (1.0 - bandCore * 0.88) * smoothstep(0.73, 0.85, streakA * 0.65 + streakB * 0.45);
+        float celInk = clamp(inkRim * 0.82 + inkSlash * mix(0.56, 0.76, isDarkInk), 0.0, 1.0);
 
         vec3 celCol = p.colEdge.rgb;
         celCol = mix(celCol, p.colCore.rgb, bandMid);
         celCol = mix(celCol, colInner, bandCore * mix(0.92, 0.88, isDarkInk));
-        celCol = mix(celCol, p.colEdge.rgb * mix(0.28, 0.04, isDarkInk), celInk * mix(0.70, 0.88, isDarkInk));
+        celCol = mix(celCol, p.colEdge.rgb * mix(0.24, 0.04, isDarkInk), celInk * mix(0.74, 0.90, isDarkInk));
 
         // Tight silhouette glow hugging only the jagged fire contour (suppressed on dark-ink edges)
-        float outerHalo = smoothstep(0.05, 0.18, dVol) * (1.0 - bandOuter) * mix(0.30, 0.06, isDarkInk) * bodyCut;
+        float outerHalo = smoothstep(0.05, 0.18, dVol) * (1.0 - bandOuter) * mix(0.32, 0.06, isDarkInk) * bodyCut;
         addFx += mix(p.colEdge.rgb, p.colCore.rgb, 0.42) * outerHalo;
 
-        float flameAlpha = bandOuter * 0.92 * bodyCut * alphaIn * vis;
+        float flameAlpha = bandOuter * 0.93 * bodyCut * alphaIn * vis;
         sceneCol = mix(sceneCol, celCol, flameAlpha);
 
-        float bloomMul = mix(1.0, 0.25, isDarkInk);
-        addFx += (p.colCore.rgb * bandMid * 0.18 * bloomMul + colInner * bandCore * 0.48 * bloomMul) * bodyCut;
+        float flicker = 0.94 + 0.12 * sin(t * 52.0);
+        float bloomMul = mix(1.0, 0.25, isDarkInk) * flicker;
+        addFx += (p.colCore.rgb * bandMid * 0.19 * bloomMul + colInner * bandCore * 0.50 * bloomMul) * bodyCut;
 
-        // ---- Ultra-Thin Updraft Anime Energy Speed-Lines (no blurry fog curtains) ----
+        // ---- Supersonic Ultra-Thin Updraft Anime Energy Speed-Lines ----
         vec3 Pw = ro + rd * mix(tNear, tFar, 0.22);
         float rW = length(Pw.xz);
         float angW = atan(Pw.z, Pw.x);
         vec2 wDir = rW > 0.001 ? (Pw.xz / rW) : vec2(1.0, 0.0);
         float faceFade = smoothstep(0.18, 0.62, abs(dot(wDir, normalize(vec2(lF.x, lF.z) + vec2(0.0001)))));
-        float wBand = smoothstep(-0.78, -0.25, Pw.y) * (1.0 - smoothstep(0.62, 1.18, Pw.y)) * smoothstep(0.25, 0.60, rW);
-        float linePat = pow(max(0.0, dirRidge(wDir, 15.5, Pw.y * 0.28 - t * 8.2, 5.7)), 14.0);
-        float lineMask = smoothstep(0.08, 0.32, dVol) * (1.0 - bandCore) * faceFade;
-        addFx += mix(p.colSpark.rgb, vec3(1.0), 0.45) * wBand * linePat * lineMask * 0.90 * bloomMul * (1.0 - onFighter * 0.92);
+        float wBand = smoothstep(-0.82, -0.25, Pw.y) * (1.0 - smoothstep(0.62, 1.22, Pw.y)) * smoothstep(0.24, 0.58, rW);
+        float linePat = pow(max(0.0, dirRidge(wDir, 17.5, Pw.y * 0.24 - t * 23.0, 5.7)), 13.0);
+        float lineMask = smoothstep(0.06, 0.30, dVol) * (1.0 - bandCore) * faceFade;
+        addFx += mix(p.colSpark.rgb, vec3(1.0), 0.48) * wBand * linePat * lineMask * 1.10 * bloomMul * (1.0 - onFighter * 0.92);
 
-        // ---- 4 Continuous Smooth-Surface 3D Zigzag Lightning Bolts ----
+        // ---- 5 Rapid-Strobe 30Hz Continuous Smooth-Surface 3D Zigzag Lightning Bolts ----
         if (p.cfg.y > 0.01) {
-            vec3 boltScale = vec3(1.18, 1.38, 1.18);
+            vec3 boltScale = vec3(1.20, 1.40, 1.20);
             vec3 rOb = ro / boltScale;
             vec3 rDb = rd / boltScale;
             float bA = dot(rDb, rDb);
@@ -325,70 +328,70 @@ void main() {
                 vec3 Pb = ro + rd * ((-bB - sqrt(bDisc)) / bA);
                 float yB = Pb.y;
                 float angB = atan(Pb.z, Pb.x);
-                float boltMask = smoothstep(-0.80, -0.35, yB) *
-                                 (1.0 - smoothstep(0.72, 1.18, yB)) *
-                                 smoothstep(0.22, 0.55, length(Pb.xz));
-                float boltTime = floor(t * 17.0);
+                float boltMask = smoothstep(-0.84, -0.35, yB) *
+                                 (1.0 - smoothstep(0.74, 1.22, yB)) *
+                                 smoothstep(0.20, 0.52, length(Pb.xz));
+                float boltTime = floor(t * 30.0);
                 vec3 boltCol = vec3(0.0);
-                for (int b = 0; b < 4; b++) {
+                for (int b = 0; b < 5; b++) {
                     float fb = float(b);
                     float seed = boltTime + fb * 23.17;
                     float baseAng = (hash21(vec2(seed, 3.1)) - 0.5) * 6.28318;
-                    float drift = (yB + 0.45) * (hash21(vec2(seed, 8.7)) - 0.5) * 1.45;
-                    float zig = zigzag(yB * 3.8 + hash21(vec2(seed, 1.3)) * 5.0) * 0.28 +
-                                zigzag(yB * 10.2 + fb * 2.1 + seed * 0.3) * 0.11;
+                    float drift = (yB + 0.45) * (hash21(vec2(seed, 8.7)) - 0.5) * 1.55;
+                    float zig = zigzag(yB * 4.4 + hash21(vec2(seed, 1.3)) * 5.0) * 0.31 +
+                                zigzag(yB * 12.0 + fb * 2.1 + seed * 0.3) * 0.13;
                     float diffA = angB - (baseAng + drift + zig);
                     float da = abs(atan(sin(diffA), cos(diffA)));
-                    float bCore = exp(-da * 155.0);
-                    float bGlow = exp(-da * 42.0) * 0.55;
-                    float segY = smoothstep(0.0, 0.15,
+                    float bCore = exp(-da * 160.0);
+                    float bGlow = exp(-da * 40.0) * 0.62;
+                    float segY = smoothstep(0.0, 0.14,
                                             hash21(vec2(seed, fb + 4.0)) -
-                                            abs(yB - (hash21(vec2(seed, fb + 9.0)) - 0.35) * 0.85) * 0.62);
-                    float flash = step(0.28, hash21(vec2(seed, fb + 7.1)));
+                                            abs(yB - (hash21(vec2(seed, fb + 9.0)) - 0.35) * 0.85) * 0.58);
+                    float flash = step(0.24, hash21(vec2(seed, fb + 7.1)));
                     boltCol += (vec3(1.0) * bCore + p.colSpark.rgb * bGlow) * segY * flash;
                 }
                 addFx += boltCol * boltMask * p.cfg.y * p.colSpark.a *
-                         (0.68 + 0.72 * charge + burst) * mix(1.0, 0.30, onFighter);
+                         (0.74 + 0.78 * charge + burst) * mix(1.0, 0.30, onFighter);
             }
         }
 
-        // ---- Rising High-Speed Ki Embers (clamped below crown cap -> zero top-cap arc) ----
-        vec2 spUv = vec2(angW * 6.0, Pw.y * 3.0 - t * 7.5);
+        // ---- Hyper-Speed Rising Ki Embers (clamped below crown cap -> zero top-cap arc) ----
+        vec2 spUv = vec2(angW * 6.8, Pw.y * 2.6 - t * 21.0);
         vec2 spId = floor(spUv);
         vec2 spF = fract(spUv) - 0.5;
-        float spEnv = smoothstep(-0.80, -0.25, Pw.y) * (1.0 - smoothstep(0.68, 1.15, Pw.y)) *
+        float spEnv = smoothstep(-0.84, -0.25, Pw.y) * (1.0 - smoothstep(0.68, 1.15, Pw.y)) *
                       smoothstep(0.32, 0.68, rW) * smoothstep(1.55, 0.65, rW);
-        if (spEnv > 0.01 && hash21(spId) > 0.72) {
+        if (spEnv > 0.01 && hash21(spId) > 0.66) {
             vec2 off = vec2(hash21(spId + 11.3) - 0.5, hash21(spId + 27.9) - 0.5) * 0.52;
-            vec2 dSp = (spF - off) * vec2(7.5, 1.0);
+            vec2 dSp = (spF - off) * vec2(8.5, 0.75);
             float sp = exp(-dot(dSp, dSp) * 22.0) * spEnv;
-            addFx += mix(p.colSpark.rgb, vec3(1.0), 0.55) * sp * 1.65 * (1.0 - onFighter * 0.85);
+            addFx += mix(p.colSpark.rgb, vec3(1.0), 0.58) * sp * 1.85 * (1.0 - onFighter * 0.85);
         }
     }
 
-    // ---- Jagged Exponential Ignition Surge Pulse (ignWave 0..0.65 — brief kinetic blast) ----
+    // ---- Jagged Exponential Ignition Surge Pulse (ignWave 0..0.65 — fast kinetic blast) ----
     if (ignWave > 0.01 && ignWave < 0.65) {
         vec2 pRel = rel * vec2(0.88, 0.72);
         float pAng = atan(pRel.y, pRel.x);
-        float jag = 0.88 + 0.24 * pow(abs(sin(pAng * 7.0 + t * 9.0)), 1.6) + 0.12 * sin(pAng * 15.0 - t * 14.0);
+        float jag = 0.86 + 0.28 * pow(abs(sin(pAng * 8.0 + t * 24.0)), 1.6) + 0.14 * sin(pAng * 17.0 - t * 32.0);
         float pDist = length(pRel) / jag;
-        float waveR = 0.24 + ignWave * 1.75;
+        float waveR = 0.24 + ignWave * 1.85;
         float fade = 1.0 - ignWave / 0.65;
         float ring = exp(-abs(pDist - waveR) * 18.0) * fade * fade * smoothstep(-1.15, -0.55, -rel.y);
-        addFx += mix(p.colCore.rgb, vec3(1.0), 0.55) * ring * 1.15 * (1.0 - onFighter * 0.70);
+        addFx += mix(p.colCore.rgb, vec3(1.0), 0.55) * ring * 1.30 * (1.0 - onFighter * 0.70);
     }
 
-    // ---- MAX Power / Sparking! Radial Anime Impact Rays ----
+    // ---- MAX Power / Sparking! High-Speed Radial Anime Impact Rays ----
     if (burst > 0.02) {
-        vec2 bRel = (vUv - p.feetHead.xy + vec2(0.0, rad.y * 0.48)) / rad;
+        vec2 bRel = (vUv - p.feetHead.xy + vec2(0.0, rad.y * 0.42)) / rad;
         float bR = length(bRel);
         float bAng = atan(bRel.y, bRel.x);
-        float rays = pow(max(0.0, sin(bAng * 16.0 + t * 11.0) * 0.5 + 0.5), 6.0) +
-                     pow(max(0.0, sin(bAng * 26.0 - t * 15.0) * 0.5 + 0.5), 8.0) * 0.6;
-        addFx += mix(p.colCore.rgb, vec3(1.0), 0.48) * rays * exp(-bR * 1.05) * burst * 0.60 * (1.0 - onFighter * 0.80);
+        float rays = pow(max(0.0, sin(bAng * 18.0 + t * 28.0) * 0.5 + 0.5), 6.0) +
+                     pow(max(0.0, sin(bAng * 28.0 - t * 36.0) * 0.5 + 0.5), 8.0) * 0.65;
+        addFx += mix(p.colCore.rgb, vec3(1.0), 0.48) * rays * exp(-bR * 1.05) * burst * 0.68 * (1.0 - onFighter * 0.80);
     }
 
-    // ---- Strict Ground-Contact Shockwave Rings (relative depth -> zero floating ring in mid-air) ----
+    // ---- Rapid 3-Wave Ground-Contact Shockwave Rings (relative depth -> zero floating ring in mid-air) ----
     float feetDepth = p.feetHead.z;
     float relFloor = abs(sceneDepth - feetDepth) / max(feetDepth, 0.015);
     float onFloorNearFeet = (1.0 - smoothstep(0.06, 0.22, relFloor)) *
@@ -396,14 +399,16 @@ void main() {
                             (1.0 - onFighter);
     if (onFloorNearFeet > 0.01) {
         float pitchScale = clamp(abs(dot(cF, U)) * 0.85 + 0.20, 0.20, 0.90);
-        vec2 gRel = (vUv - p.feetHead.xy) / vec2(rad.x * 1.15, max(rad.x * 1.15 * pitchScale * aspectX * 0.45, 0.012));
+        vec2 gRel = (vUv - p.feetHead.xy) / vec2(rad.x * 1.22, max(rad.x * 1.22 * pitchScale * aspectX * 0.45, 0.012));
         float gDist = length(gRel);
-        float wp1 = fract(t * 2.5);
-        float wp2 = fract(t * 2.5 + 0.5);
-        float gRing = exp(-abs(gDist - wp1 * 1.35) * 20.0) * (1.0 - wp1) +
-                      exp(-abs(gDist - wp2 * 1.35) * 20.0) * (1.0 - wp2);
-        addFx += (mix(p.colCore.rgb, vec3(1.0), 0.35) * gRing * 1.05 +
-                  p.colEdge.rgb * exp(-gDist * gDist * 2.5) * 0.32) * onFloorNearFeet;
+        float wp1 = fract(t * 5.6);
+        float wp2 = fract(t * 5.6 + 0.333);
+        float wp3 = fract(t * 5.6 + 0.667);
+        float gRing = exp(-abs(gDist - wp1 * 1.40) * 22.0) * (1.0 - wp1) +
+                      exp(-abs(gDist - wp2 * 1.40) * 22.0) * (1.0 - wp2) +
+                      exp(-abs(gDist - wp3 * 1.40) * 22.0) * (1.0 - wp3);
+        addFx += (mix(p.colCore.rgb, vec3(1.0), 0.38) * gRing * 1.05 +
+                  p.colEdge.rgb * exp(-gDist * gDist * 2.5) * 0.36) * onFloorNearFeet;
     }
 
     // ---- Crisp Incandescent Fighter Silhouette Rim ----

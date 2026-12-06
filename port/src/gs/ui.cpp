@@ -1628,10 +1628,15 @@ static void effects_tab(PortVideo &v) {
                           "contorno incandescente, ondas de presion y rayos electricos).\n"
                           "Desactivado: regresa inmediatamente a la carga de Ki normal original de PS2.");
     if (kiSparking) {
+        int kiScale = PortKiFx_GetScale();
         int kiInt = PortKiFx_GetIntensity();
         int kiBolt = PortKiFx_GetLightning();
         bool kiDist = PortKiFx_GetDistort() != 0;
         ImGui::Indent();
+        if (ImGui::SliderInt("Tamano del aura", &kiScale, 50, 300, "%d%%", ImGuiSliderFlags_AlwaysClamp)) {
+            PortKiFx_SetScale(kiScale);
+        }
+        ImGui::SetItemTooltip("Escala vertical/3D del aura anclada a los pies (200%% = doble de tamano por defecto).");
         if (ImGui::SliderInt("Intensidad de Ki", &kiInt, 50, 200, "%d%%", ImGuiSliderFlags_AlwaysClamp)) {
             PortKiFx_SetIntensity(kiInt);
         }

@@ -13,8 +13,9 @@ static int sEnabled   = -1;
 static int sIntensity = -1;
 static int sDistort   = -1;
 static int sLightning = -1;
+static int sScale     = -1;
 
-static int sTailFrames[8];
+static int sTailFrames[16]; /* 8 fighter slots x 2 split-screen camera views */
 static PortKiDesc sRing[PORT_KI_RING_SIZE];
 static unsigned   sRingHead = 0;
 
@@ -86,8 +87,24 @@ void PortKiFx_SetLightning(int pct) {
     Port_SettingsWrite();
 }
 
-int PortKiFx_StepTail(int objId, int activeNow) {
-    int slot = objId & 7;
+int PortKiFx_GetScale(void) {
+    int v = __atomic_load_n(&sScale, __ATOMIC_ACQUIRE);
+    if (v < 0) {
+        v = clamp_i(Port_Setting("sparking_ki_scale", 200), 50, 300);
+        __atomic_store_n(&sScale, v, __ATOMIC_RELEASE);
+    }
+    return v;
+}
+
+void PortKiFx_SetScale(int pct) {
+    int v = clamp_i(pct, 50, 300);
+    __atomic_store_n(&sScale, v, __ATOMIC_RELEASE);
+    Port_SettingSave("sparking_ki_scale", v);
+    Port_SettingsWrite();
+}
+
+int PortKiFx_StepTail(int objId, int viewId, int activeNow) {
+    int slot = (objId & 7) | ((viewId & 1) << 3);
     if (activeNow) {
         sTailFrames[slot] = 8; /* ~0.26s smooth dissipation after releasing Ki charge */
         return 0;

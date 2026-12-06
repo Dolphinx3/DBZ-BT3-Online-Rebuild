@@ -2379,43 +2379,66 @@ static float ki_clampf(float v, float lo, float hi) {
     return v < lo ? lo : v > hi ? hi : v;
 }
 
-/* Maps BT3 aura->type (0..10) + raw colorStart hue to authentic Dragon Ball: Sparking! ZERO UE5 palettes. */
-static void sparking_ki_palette(int auraType, float r, float g, float b, float core[3], float edge[3], float spark[3]) {
-    int kind = 0; /* 0: Base Cyan, 1: SSJ Gold, 2: Villain Purple, 3: Broly Green, 4: God Blue, 5: SSJ4/Kaioken Crimson, 6: Orange, 7: Rose Pink */
-    if (auraType == 1) { kind = 1; }
-    else if (auraType == 2) { kind = 2; }
-    else if (auraType == 3) { kind = 3; }
-    else if (auraType == 4) { kind = 4; }
-    else if (auraType == 5 || auraType == 8 || auraType == 9 || auraType == 10) { kind = 5; }
-    else if (auraType == 6) { kind = 6; }
-    else if (auraType == 7) { kind = 7; }
-    else {
-        /* Fallback hue classification from BT3 raw colorStart */
-        float mx = r > g ? (r > b ? r : b) : (g > b ? g : b);
-        float mn = r < g ? (r < b ? r : b) : (g < b ? g : b);
-        float sat = mx > 0.05f ? (mx - mn) / mx : 0.0f;
-        if (sat < 0.22f) {
-            kind = 0; /* Base white/cyan */
-        } else if (r > 0.7f && g > 0.55f && b < 0.45f) {
-            kind = 1; /* Gold */
-        } else if (r > 0.65f && g < 0.35f && b < 0.35f) {
-            kind = 5; /* Crimson */
-        } else if (g > 0.6f && g > r * 1.15f && g > b * 1.15f) {
-            kind = 3; /* Green */
-        } else if (r > 0.55f && b > 0.55f && g < 0.45f) {
-            kind = (r > b * 1.15f) ? 7 : 2; /* Pink vs Purple */
-        } else if (b > 0.6f && b > r * 1.2f) {
-            kind = (g > 0.55f) ? 0 : 4; /* Cyan vs God Blue */
-        } else if (r > 0.7f && g > 0.3f && b < 0.3f) {
-            kind = 6; /* Orange */
+/* Classifies BT3's actual aura->colorStart (with aura->colorAlt[0] fallback for near-white cores)
+   using true scale-invariant HSV hue/saturation/value into high-contrast Sparking! ZERO anime palettes. */
+static void sparking_ki_palette(float cr, float cg, float cb, float ar, float ag, float ab,
+                                float core[3], float edge[3], float spark[3]) {
+    float cMax = cr > cg ? (cr > cb ? cr : cb) : (cg > cb ? cg : cb);
+    float cMin = cr < cg ? (cr < cb ? cr : cb) : (cg < cb ? cg : cb);
+    float cSat = cMax > 0.001f ? (cMax - cMin) / cMax : 0.0f;
+    float aMax = ar > ag ? (ar > ab ? ar : ab) : (ag > ab ? ag : ab);
+    float aMin = ar < ag ? (ar < ab ? ar : ab) : (ag < ab ? ag : ab);
+    float aSat = aMax > 0.001f ? (aMax - aMin) / aMax : 0.0f;
+    float r = cr, g = cg, b = cb, mx = cMax, mn = cMin, sat = cSat;
+    int kind = 0; /* 0: Base Cyan, 1: SSJ Gold, 2: Villain Purple, 3: Broly Green, 4: God Blue,
+                     5: SSJ4/Kaioken Red+Yellow, 6: Orange, 7: Rose Pink, 8: Pure White / Black Ink */
+
+    if (cSat < 0.18f && aSat >= 0.18f && aMax >= 0.08f) {
+        r = ar; g = ag; b = ab; mx = aMax; mn = aMin; sat = aSat;
+    }
+
+    if ((cMax < 0.18f && cSat < 0.25f && aMax < 0.20f) ||
+        (cMax >= 0.30f && cSat < 0.16f && aMax < 0.15f && aSat < 0.25f)) {
+        kind = 8; /* Pure White / Pitch Black Ink (dark/shadow/Z-item auras) */
+    } else if (sat < 0.18f || mx < 0.06f) {
+        kind = 0; /* Classic neutral white/sky-blue base Ki -> Celeste / Azul Cobalto */
+    } else {
+        float d = mx - mn;
+        float h = 0.0f;
+        if (d > 0.0001f) {
+            if (mx == r) {
+                h = 60.0f * ((g - b) / d);
+                if (h < 0.0f) { h += 360.0f; }
+            } else if (mx == g) {
+                h = 60.0f * (((b - r) / d) + 2.0f);
+            } else {
+                h = 60.0f * (((r - g) / d) + 4.0f);
+            }
+        }
+        if (h < 18.0f || h >= 338.0f) {
+            kind = 5; /* Crimson Red + Golden-Yellow Core */
+        } else if (h < 42.0f) {
+            kind = 6; /* Fiery Orange + Deep Scarlet */
+        } else if (h < 74.0f) {
+            kind = 1; /* Super Saiyan Canary Gold + Fiery Red-Orange */
+        } else if (h < 162.0f) {
+            kind = 3; /* Legendary Broly / Namek Acid Green + Deep Emerald */
+        } else if (h < 208.0f) {
+            kind = 0; /* Sky Cyan + Deep Royal Cobalt */
+        } else if (h < 252.0f) {
+            kind = 4; /* God Blue Electric Cyan + Midnight Cobalt */
+        } else if (h < 302.0f) {
+            kind = 2; /* Villain Neon Violet + Deep Indigo */
+        } else {
+            kind = 7; /* Rosé / Majin Buu Hot Pink + Deep Wine */
         }
     }
 
     switch (kind) {
-    case 1: /* Super Saiyan / SSJ2 / SSJ3 — High-Contrast Canary Gold + Fiery Red-Orange Edge + Cyan Bolts */
-        core[0] = 1.00f; core[1] = 0.90f; core[2] = 0.00f;
-        edge[0] = 1.00f; edge[1] = 0.20f; edge[2] = 0.00f;
-        spark[0] = 0.34f; spark[1] = 0.91f; spark[2] = 1.00f;
+    case 1: /* Super Saiyan / SSJ2 / SSJ3 — Canary Gold + Fiery Red-Orange Edge + Cyan Bolts */
+        core[0] = 1.00f; core[1] = 0.88f; core[2] = 0.02f;
+        edge[0] = 1.00f; edge[1] = 0.18f; edge[2] = 0.00f;
+        spark[0] = 0.30f; spark[1] = 0.92f; spark[2] = 1.00f;
         break;
     case 2: /* Villain / Evil / Majin / Baby — Neon Magenta-Violet + Deep Dark Indigo Edge */
         core[0] = 0.80f; core[1] = 0.14f; core[2] = 1.00f;
@@ -2423,19 +2446,19 @@ static void sparking_ki_palette(int auraType, float r, float g, float b, float c
         spark[0] = 1.00f; spark[1] = 0.44f; spark[2] = 0.94f;
         break;
     case 3: /* Legendary SSJ / Broly / Namekian — Acid Neon Green + Deep Emerald Edge */
-        core[0] = 0.28f; core[1] = 1.00f; core[2] = 0.10f;
-        edge[0] = 0.00f; edge[1] = 0.40f; edge[2] = 0.07f;
-        spark[0] = 0.78f; spark[1] = 1.00f; spark[2] = 0.40f;
+        core[0] = 0.24f; core[1] = 1.00f; core[2] = 0.10f;
+        edge[0] = 0.00f; edge[1] = 0.38f; edge[2] = 0.07f;
+        spark[0] = 0.80f; spark[1] = 1.00f; spark[2] = 0.38f;
         break;
     case 4: /* God Blue — Electric Cyan + Deep Midnight Cobalt Edge */
         core[0] = 0.00f; core[1] = 0.84f; core[2] = 1.00f;
         edge[0] = 0.00f; edge[1] = 0.10f; edge[2] = 0.66f;
         spark[0] = 0.54f; spark[1] = 0.94f; spark[2] = 1.00f;
         break;
-    case 5: /* SSJ4 / Kaio-Ken — Blazing Red-Yellow Core + Deep Blood Crimson Edge + Gold Sparks */
-        core[0] = 1.00f; core[1] = 0.20f; core[2] = 0.08f;
-        edge[0] = 0.48f; edge[1] = 0.00f; edge[2] = 0.04f;
-        spark[0] = 1.00f; spark[1] = 0.88f; spark[2] = 0.18f;
+    case 5: /* SSJ4 / Kaio-Ken — Blazing Red + Golden-Yellow Inner Core + Deep Blood Crimson Edge */
+        core[0] = 1.00f; core[1] = 0.16f; core[2] = 0.06f;
+        edge[0] = 0.44f; edge[1] = 0.00f; edge[2] = 0.03f;
+        spark[0] = 1.00f; spark[1] = 0.88f; spark[2] = 0.16f;
         break;
     case 6: /* Warm Fiery Orange + Deep Scarlet Edge */
         core[0] = 1.00f; core[1] = 0.62f; core[2] = 0.02f;
@@ -2447,11 +2470,28 @@ static void sparking_ki_palette(int auraType, float r, float g, float b, float c
         edge[0] = 0.32f; edge[1] = 0.00f; edge[2] = 0.20f;
         spark[0] = 1.00f; spark[1] = 0.58f; spark[2] = 0.82f;
         break;
-    default: /* Base Ki Charge — High-Contrast Sky Cyan Center + Deep Royal Cobalt Blue Edge */
-        core[0] = 0.18f; core[1] = 0.91f; core[2] = 1.00f;
-        edge[0] = 0.00f; edge[1] = 0.14f; edge[2] = 0.94f;
-        spark[0] = 0.66f; spark[1] = 0.96f; spark[2] = 1.00f;
+    case 8: /* Pure White / Pitch Black Ink — Extreme Manga Contrast */
+        core[0] = 0.90f; core[1] = 0.95f; core[2] = 1.00f;
+        edge[0] = 0.03f; edge[1] = 0.04f; edge[2] = 0.08f;
+        spark[0] = 0.88f; spark[1] = 0.96f; spark[2] = 1.00f;
         break;
+    default: /* Base Ki Charge — High-Contrast Sky Cyan Center + Deep Royal Cobalt Blue Edge */
+        core[0] = 0.14f; core[1] = 0.88f; core[2] = 1.00f;
+        edge[0] = 0.00f; edge[1] = 0.13f; edge[2] = 0.94f;
+        spark[0] = 0.72f; spark[1] = 0.97f; spark[2] = 1.00f;
+        break;
+    }
+}
+
+static void sparking_ki_refresh_time(void) {
+    int k;
+    float timeSec;
+    if (gsKiPassCount <= 0) {
+        return;
+    }
+    timeSec = (float)((double)((uint32_t)SDL_GetTicks() % 3600000u) * 0.001);
+    for (k = 0; k < gsKiPassCount && k < GS_KI_MAX; k++) {
+        gsKiPasses[k].u[20] = timeSec;
     }
 }
 
@@ -2511,19 +2551,34 @@ static void sparking_ki_add(int slot) {
         }
     }
 
-    sparking_ki_palette(desc.auraType, desc.coreR, desc.coreG, desc.coreB, core, edge, spark);
+    sparking_ki_palette(desc.coreR, desc.coreG, desc.coreB,
+                        desc.altR, desc.altG, desc.altB, core, edge, spark);
 
     ox = (float)(gGs.xyoffset[0] & 0xFFFF) / 16.0f;
     oy = (float)((gGs.xyoffset[0] >> 32) & 0xFFFF) / 16.0f;
     cx = (desc.scrCenterX - ox) / (float)GS_W;
-    cy = (desc.scrCenterY - oy) / (float)GS_H;
     fx = (desc.scrFeetX - ox) / (float)GS_W;
     fy = (desc.scrFeetY - oy) / (float)GS_H;
-    rx = ki_clampf(desc.scrRadX / (float)GS_W, 0.064f, 0.58f) * ignScale;
-    ry = ki_clampf(desc.scrRadY / (float)GS_H, 0.112f, 0.78f) * ignScale;
+
+    /* Display W/H aspect in normalized UV space (vUv already divides by GS_W and GS_H). */
+    aspectX = ki_clampf((float)Port_PageAspectMilli() / 1000.0f, 0.80f, 3.60f);
+    {
+        float userScale = (float)PortKiFx_GetScale() / 100.0f; /* default 2.0f = exact 2x of V5 */
+        float rawRy = (desc.scrRadY / (float)GS_H) * userScale;
+        float rawRx = (desc.scrRadX / (float)GS_W) * userScale;
+        float minRx, maxRx;
+        ry = ki_clampf(rawRy, 0.052f, 0.78f);
+        /* Aspect-compensated athletic tall proportions across 4:3, 16:9, 21:9, and split-screen */
+        minRx = (ry * 0.78f) / aspectX;
+        maxRx = (ry * 1.05f) / aspectX;
+        rx = ki_clampf(ki_clampf(rawRx, minRx, maxRx), 0.028f, 0.56f);
+        rx *= ignScale;
+        ry *= ignScale;
+    }
+    /* Anchor bottom of flame column strictly to fighter boots at every scale and ignition step */
+    cy = fy - ry * 0.85f;
     zNorm     = ki_clampf(desc.scrZ  / (gsZMax > 0.0f ? gsZMax : 16777215.0f), 0.0f, 1.0f);
     feetZNorm = ki_clampf(desc.feetZ / (gsZMax > 0.0f ? gsZMax : 16777215.0f), 0.0f, 1.0f);
-    aspectX = ((float)Port_PageAspectMilli() / 1000.0f) * (448.0f / 512.0f);
     timeSec = (float)((double)(nowMs % 3600000u) * 0.001);
 
     sx0 = (int)(sc & 0x7FF);
@@ -2970,7 +3025,7 @@ static unsigned sInterpLastBlank;
 static uint64_t sInterpTickNs = 33366700ull; /* how long the tick being shown lasts */
 static unsigned gInterpTicks;
 static uint64_t sInterpBlendShown, sInterpBlendTook; /* when the in-between picture was handed to the screen; how long replaying its list took */
-static struct { uint32_t verts, vuVerts, vuIdx, vuUni, draws; int anchor; unsigned skipped, native; unsigned tdraws[MAX_TARGETS]; } sInterpSaved;
+static struct { uint32_t verts, vuVerts, vuIdx, vuUni, draws; int anchor, kiPasses; unsigned skipped, native; unsigned tdraws[MAX_TARGETS]; } sInterpSaved;
 unsigned gInterpShown, gInterpSkipped; /* in-between pictures shown / left out since the start */
 static unsigned gInterpCuts, gInterpStatic, gInterpNotMutual;
 static unsigned gInterpFollowed, gInterpThrough; /* ticks left without in-between pictures because the camera's way crossed the scenery */
@@ -5168,6 +5223,7 @@ static void interp_counts_restore(void) {
     gsVuUniCount = sInterpSaved.vuUni;
     gsDrawCount = sInterpSaved.draws;
     gsAnchor = sInterpSaved.anchor;
+    gsKiPassCount = sInterpSaved.kiPasses;
     gsSkipped = sInterpSaved.skipped;
     gsNative = sInterpSaved.native;
     for (i = 0; i < gsTargetCount && i < MAX_TARGETS; i++) {
@@ -5227,6 +5283,7 @@ static void interp_show(int step) {
            pictures keep coming at the same rate: a frame counter's lows, and a display that follows the pictures'
            rate (G-Sync, FreeSync), no longer see a tick's worth of nothing at every cut. */
         uint64_t t0 = gpu_now();
+        sparking_ki_refresh_time();
         sBackend->frameEnd();
         interp_cost(gpu_now() - t0);
         interp_present_log(step < sInterpSteps ? 'D' : 'R');
@@ -5254,12 +5311,12 @@ static void interp_show(int step) {
         gsVuUni = sInterpBlend;
         if (getenv("BT3_INTERP_REALONLY") == NULL) { /* (testing: only the ticks' real pictures are shown, numbered as without in-between pictures) */
             uint64_t t0 = gpu_now();
+            sparking_ki_refresh_time();
             sBackend->frameEnd();
             interp_cost(gpu_now() - t0);
         } else {
             gsVertCount = gsVuVertCount = gsVuIdxCount = gsVuUniCount = gsDrawCount = 0;
-        gsKiPassCount = 0; /* (as the back end leaves them) */
-            gsKiPassCount = 0;
+            gsKiPassCount = 0; /* (as the back end leaves them) */
         }
         interp_wall_restore();
         gsVuUni = real;
@@ -5271,6 +5328,7 @@ static void interp_show(int step) {
         interp_wall_real();
         {
             uint64_t t0 = gpu_now();
+            sparking_ki_refresh_time();
             sBackend->frameEnd();
             interp_cost(gpu_now() - t0);
         }
@@ -5506,6 +5564,7 @@ void GsGpu_FrameEnd(void) {
             sInterpSaved.vuUni = gsVuUniCount;
             sInterpSaved.draws = gsDrawCount;
             sInterpSaved.anchor = gsAnchor;
+            sInterpSaved.kiPasses = gsKiPassCount;
             sInterpSaved.skipped = gsSkipped;
             sInterpSaved.native = gsNative;
             for (i = 0; i < gsTargetCount && i < MAX_TARGETS; i++) {
@@ -5550,6 +5609,7 @@ void GsGpu_FrameEnd(void) {
                 sInterpSaved.vuUni = gsVuUniCount;
                 sInterpSaved.draws = gsDrawCount;
                 sInterpSaved.anchor = gsAnchor;
+                sInterpSaved.kiPasses = gsKiPassCount;
                 sInterpSaved.skipped = gsSkipped;
                 sInterpSaved.native = gsNative;
                 for (i = 0; i < gsTargetCount && i < MAX_TARGETS; i++) {

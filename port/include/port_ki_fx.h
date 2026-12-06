@@ -15,16 +15,18 @@ extern "C" {
 
 typedef struct PortKiDesc {
     int   objId;                  /* fighter slot 0..7 for per-fighter exponential ignition */
+    int   viewId;                 /* split-screen camera index (0 = main/P1, 1 = P2 view) */
     int   isCharging;             /* 1 = actively charging / bursting, 0 = smooth release tail */
     int   isBurst;                /* 1 = MAX Power / Sparking! burst */
     int   auraType;               /* BT3 aura->type (0..10) */
     float scrCenterX, scrCenterY; /* raw GS pixels (scr.x / 16.0f, before XYOFFSET subtraction) */
     float scrFeetX, scrFeetY;
     float scrHeadX, scrHeadY;
-    float scrRadX, scrRadY;
+    float scrRadX, scrRadY;       /* baseline V5 radii (scaled by PortKiFx_GetScale in gs_draw.c) */
     float scrZ;                   /* GS 24-bit integer Z at fighter center */
     float feetZ;                  /* GS 24-bit integer Z at fighter feet (ground contact check) */
-    float coreR, coreG, coreB;    /* raw BT3 aura->colorStart for hue classification */
+    float coreR, coreG, coreB;    /* raw BT3 aura->colorStart for HSV hue classification */
+    float altR, altG, altB;       /* raw BT3 aura->colorAlt[0] fallback for near-white cores */
     float alpha;                  /* overall visibility 0..1 */
     float chargeLevel;            /* 0..1 */
     float burstAmount;            /* 0..1 */
@@ -47,8 +49,11 @@ void PortKiFx_SetDistort(int on);
 int  PortKiFx_GetLightning(void);
 void PortKiFx_SetLightning(int pct);
 
-/* Render-only release tail helper (returns 1 for ~8 frames after charge ends so aura fades smoothly) */
-int  PortKiFx_StepTail(int objId, int activeNow);
+int  PortKiFx_GetScale(void);
+void PortKiFx_SetScale(int pct);
+
+/* Render-only release tail helper (returns 1 for ~8 frames per view after charge ends so aura fades smoothly) */
+int  PortKiFx_StepTail(int objId, int viewId, int activeNow);
 
 /* Lockless ring buffer: game thread pushes descriptor + emits Port_GsMarker(0x8000 | slot);
    render thread reads descriptor by slot inside GsGpu_Native(). */

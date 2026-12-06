@@ -4,6 +4,7 @@
 #ifdef PORT
 #include "port_ki_fx.h"
 extern s32 EftCharge_IsActive(s32 objId);
+extern s32 BtlScene_IsSecondView(void);
 extern void Port_GsMarker(s32 effect);
 #endif
 
@@ -673,10 +674,11 @@ void EftAuraTask_Draw(EftNTask *task) {
     Vu0Cur_LoadMtx(&gBtlCamView->world2screen);
 #ifdef PORT
     if (PortKiFx_GetEnabled()) {
+        s32 viewId = BtlScene_IsSecondView() != 0 ? 1 : 0;
         s32 charging = EftCharge_IsActive(*objId) != 0;
         s32 bursting = (aura->burst == 1 || aura->burst == 2);
         s32 activeNow = charging || bursting;
-        s32 tail = PortKiFx_StepTail(*objId, activeNow);
+        s32 tail = PortKiFx_StepTail(*objId, viewId, activeNow);
         if (activeNow || tail) {
             Vec4 feetW, centerW, upW, nodeW, topNodeW, botNodeW;
             EftNScr scrCenter, scrNode;
@@ -738,15 +740,17 @@ void EftAuraTask_Draw(EftNTask *task) {
                 }
 
                 cx = (minX + maxX) * 0.5f;
+                cy = (minY + maxY) * 0.5f;
                 halfH = (maxY - minY) * 0.5f;
                 halfW = (maxX - minX) * 0.5f;
                 if (halfH < 36.0f) { halfH = 36.0f; }
-                cy = (minY + maxY) * 0.5f - halfH * 0.60f;
-                radY = halfH * 3.84f;
-                radX = halfW * 3.50f;
-                if (radX < radY * 0.66f) { radX = radY * 0.66f; }
+                /* Pass V5 baseline radii; gs_draw.c applies PortKiFx_GetScale() (default 200% = 2x),
+                   aspect compensation, and feet-anchored cy = feetY - ry * 0.85f. */
+                radY = halfH * 1.92f;
+                radX = halfW * 1.75f;
 
                 desc.objId = *objId;
+                desc.viewId = viewId;
                 desc.isCharging = activeNow ? 1 : 0;
                 desc.isBurst = bursting ? 1 : 0;
                 desc.auraType = aura->type;
@@ -763,8 +767,11 @@ void EftAuraTask_Draw(EftNTask *task) {
                 desc.coreR = aura->colorStart.x;
                 desc.coreG = aura->colorStart.y;
                 desc.coreB = aura->colorStart.z;
+                desc.altR  = aura->colorAlt[0].x;
+                desc.altG  = aura->colorAlt[0].y;
+                desc.altB  = aura->colorAlt[0].z;
 
-                visAlpha = aura->alpha * aura->unk50 * alpha;
+                visAlpha = aura->alpha * aura->unk50;
                 if (activeNow && visAlpha < 0.90f) {
                     visAlpha = 0.90f;
                 }

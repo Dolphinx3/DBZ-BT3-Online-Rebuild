@@ -2512,7 +2512,7 @@ static void sparking_ki_add(int slot) {
         return;
     }
     PortKiFx_ReadDesc(slot, &desc);
-    tg = GsDraw_TargetGet((uint32_t)(gGs.frame[0] & 0x1FF), 0);
+    tg = GsDraw_TargetGet(gGsMainFbp >= 0 ? (uint32_t)gGsMainFbp : (uint32_t)(gGs.frame[0] & 0x1FF), 0);
     if (tg < 0) {
         return;
     }
@@ -2567,18 +2567,22 @@ static void sparking_ki_add(int slot) {
         float rawRy = (desc.scrRadY / (float)GS_H) * userScale;
         float rawRx = (desc.scrRadX / (float)GS_W) * userScale;
         float minRx, maxRx;
-        ry = ki_clampf(rawRy, 0.052f, 0.78f);
+        ry = ki_clampf(rawRy, 0.024f, 0.78f);
         /* Aspect-compensated athletic tall proportions across 4:3, 16:9, 21:9, and split-screen */
         minRx = (ry * 0.78f) / aspectX;
         maxRx = (ry * 1.05f) / aspectX;
-        rx = ki_clampf(ki_clampf(rawRx, minRx, maxRx), 0.028f, 0.56f);
+        rx = ki_clampf(ki_clampf(rawRx, minRx, maxRx), 0.012f, 0.56f);
         rx *= ignScale;
         ry *= ignScale;
     }
     /* Anchor visible rounded flame base firmly around fighter boots/soles (not floating at shins) */
     cy = fy - ry * 0.62f;
-    zNorm     = ki_clampf(desc.scrZ  / (gsZMax > 0.0f ? gsZMax : 16777215.0f), 0.0f, 1.0f);
-    feetZNorm = ki_clampf(desc.feetZ / (gsZMax > 0.0f ? gsZMax : 16777215.0f), 0.0f, 1.0f);
+    {
+        int zpsm = (int)((gGs.zbuf[0] >> 24) & 15);
+        float zmax = zpsm == 0 ? 4294967295.0f : zpsm == 1 ? 16777215.0f : 65535.0f;
+        zNorm     = ki_clampf(desc.scrZ  / zmax, 0.0f, 1.0f);
+        feetZNorm = ki_clampf(desc.feetZ / zmax, 0.0f, 1.0f);
+    }
     timeSec = (float)((double)(nowMs % 3600000u) * 0.001);
 
     sx0 = (int)(sc & 0x7FF);

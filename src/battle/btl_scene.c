@@ -217,6 +217,12 @@ void BtlScene_Draw(s32 first) {
         EftVram_Reset();
     }
     EftGfx_UpdateClipPlanes();
+#ifdef PORT
+    {
+        extern void EftAura_DrawSparkingAll(void);
+        EftAura_DrawSparkingAll();
+    }
+#endif
     BtlTaskList_Draw(gBtlScene->root);
 }
 

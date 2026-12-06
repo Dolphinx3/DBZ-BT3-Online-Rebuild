@@ -5,6 +5,9 @@
 #include "port_ki_fx.h"
 extern s32 EftCharge_IsActive(s32 objId);
 extern s32 BtlScene_IsSecondView(void);
+extern s32 BtlCharApi_IsFighter(s32 objId);
+extern s32 BtlCharApi_IsChargingKi(s32 objId);
+extern s32 BtlCharApi_IsMaxPowerStart(s32 objId);
 extern void Port_GsMarker(s32 effect);
 #endif
 
@@ -642,6 +645,239 @@ void EftAuraTask_Reset(EftNTask *task) {
     BtlTask_SetDead(task);
 }
 
+#ifdef PORT
+/* Presentation-only check: 1 while fighter objId is actively charging Ki or doing a MAX Power burst.
+   Leaves passive/idle full-Ki aura 100% untouched. Works even at 0..49% Ki when gPool->tasks[objId] is NULL. */
+static s32 EftAura_IsSparkingActive(s32 objId, EftAuraWork *aura, s32 *outBursting) {
+    s32 charging = (BtlCharApi_IsChargingKi(objId) != 0) || (EftCharge_IsActive(objId) != 0);
+    s32 maxStart = BtlCharApi_IsMaxPowerStart(objId) != 0;
+    s32 auraBurst = (aura != NULL && (aura->burst == 1 || aura->burst == 2)) ? 1 : 0;
+    s32 bursting = maxStart || auraBurst;
+    if (outBursting != NULL) {
+        *outBursting = bursting;
+    }
+    return (charging || bursting) ? 1 : 0;
+}
+
+/* Emits Sparking! ZERO Ki Charge GPU passes for EVERY active fighter (P1, P2/opponent, etc.) in the current view.
+   Called once per view from BtlScene_Draw() right after BtlObjDraw_Draw() so:
+   - Opponents charging below 50% Ki (where EftAuraTask does not exist) still get the full effect.
+   - Fighters with BtlParam flags & 0x10 (no passive aura) or active EftGlow still get the full effect.
+   - Both fighters draw cleanly into the main battle framebuffer, sorted back-to-front by PS2 depth Z.
+   100% presentation-only: zero RNG, zero simulation/PORT_STATE writes. */
+void EftAura_DrawSparkingAll(void) {
+    PortKiDesc descs[8];
+    s32 order[8];
+    s32 emitCount = 0;
+    s32 count, objId, viewId, i, j;
+
+    if (!PortKiFx_GetEnabled() || gEftAuraPool == NULL || gPool->data == NULL || gBtlCamView == NULL) {
+        return;
+    }
+    count = gPool->count;
+    if (count > 8) {
+        count = 8;
+    }
+    viewId = BtlScene_IsSecondView() != 0 ? 1 : 0;
+
+    Vu0Cur_Push();
+    Vu0Cur_LoadMtx(&gBtlCamView->world2screen);
+    for (objId = 0; objId < count; objId++) {
+        EftNTask *t;
+        EftAuraWork *aura = NULL;
+        s32 bursting = 0;
+        s32 activeNow, tail;
+        f32 alpha = 1.0f;
+        Vec4 feetW, centerW, axisW, upW, nodeW, topNodeW, botNodeW;
+        EftNScr scrCenter, scrNode;
+
+        if (!BtlCharApi_IsFighter(objId) || BtlCharApi_IsHidden(objId) ||
+            BtlCharApi_IsInTechnique(objId) || BtlCharApi_IsInRushSequence(objId)) {
+            PortKiFx_StepTail(objId, viewId, 0);
+            continue;
+        }
+        t = (gPool->tasks != NULL) ? gPool->tasks[objId] : NULL;
+        if (t != NULL && (((EftAuraWork *)t->work)->flags & 1)) {
+            aura = (EftAuraWork *)t->work;
+        }
+        activeNow = EftAura_IsSparkingActive(objId, aura, &bursting);
+        tail = PortKiFx_StepTail(objId, viewId, activeNow);
+        if (!activeNow && !tail) {
+            continue;
+        }
+        if (BtlCharApi_IsCamShown(objId) && BtlCharApi_ObjTestFlagBit21(objId)) {
+            alpha = 0.3f;
+        }
+
+        BtlCharApi_GetNodePos(objId, 0, &feetW);
+        feetW.w = 1.0f;
+        if (aura != NULL) {
+            centerW = aura->pos;
+            axisW = aura->axis;
+        } else {
+            BtlCharApi_GetNodePos(objId, 3, &centerW);
+            BtlCharApi_GetNodePos(objId, 0x11, &axisW);
+        }
+        centerW.w = 1.0f;
+        axisW.w = 1.0f;
+
+        Vu0Cur_ProjectPoint(&scrCenter, &centerW);
+        if (scrCenter.z > 0 && scrCenter.x <= 0xFFF0 && scrCenter.y <= 0xFFF0) {
+            PortKiDesc *d = &descs[emitCount];
+            f32 cx = (f32)scrCenter.x / 16.0f;
+            f32 cy = (f32)scrCenter.y / 16.0f;
+            f32 minX = cx, maxX = cx, minY = cy, maxY = cy;
+            f32 feetZ = (f32)scrCenter.z;
+            f32 upLen, halfH, halfW, visAlpha;
+            f32 cUx, cUy, cUz, dotU;
+            s32 aType;
+
+            topNodeW = centerW;
+            botNodeW = feetW;
+
+            /* Project all 6 skeleton fade nodes + node 0 + axis node 0x11 for accurate screen bbox */
+            for (i = 0; i < 8; i++) {
+                if (i == 0) {
+                    nodeW = feetW;
+                } else if (i == 1) {
+                    nodeW = axisW;
+                } else {
+                    BtlCharApi_GetNodePos(objId, gData->fadeNode[i - 2], &nodeW);
+                }
+                nodeW.w = 1.0f;
+                Vu0Cur_ProjectPoint(&scrNode, &nodeW);
+                if (scrNode.z > 0 && scrNode.x <= 0xFFF0 && scrNode.y <= 0xFFF0) {
+                    f32 nx = (f32)scrNode.x / 16.0f;
+                    f32 ny = (f32)scrNode.y / 16.0f;
+                    if (nx < minX) { minX = nx; }
+                    if (nx > maxX) { maxX = nx; }
+                    if (ny < minY) { minY = ny; topNodeW = nodeW; }
+                    if (ny > maxY) { maxY = ny; botNodeW = nodeW; feetZ = (f32)scrNode.z; }
+                }
+            }
+
+            upW.x = topNodeW.x - botNodeW.x;
+            upW.y = topNodeW.y - botNodeW.y;
+            upW.z = topNodeW.z - botNodeW.z;
+            upLen = __builtin_sqrtf(upW.x * upW.x + upW.y * upW.y + upW.z * upW.z);
+            if (upLen < 1.0f) {
+                upW.x = 0.0f; upW.y = 1.0f; upW.z = 0.0f;
+            } else {
+                upW.x /= upLen; upW.y /= upLen; upW.z /= upLen;
+            }
+
+            cx = (minX + maxX) * 0.5f;
+            cy = (minY + maxY) * 0.5f;
+            halfH = (maxY - minY) * 0.5f;
+            halfW = (maxX - minX) * 0.5f;
+            if (halfH < 10.0f) { halfH = 10.0f; }
+
+            d->objId = objId;
+            d->viewId = viewId;
+            d->isCharging = activeNow ? 1 : 0;
+            d->isBurst = bursting ? 1 : 0;
+            d->scrCenterX = cx;
+            d->scrCenterY = cy;
+            d->scrFeetX = cx;
+            d->scrFeetY = maxY;
+            d->scrHeadX = cx;
+            d->scrHeadY = minY;
+            d->scrRadX = halfW * 1.75f;
+            d->scrRadY = halfH * 1.92f;
+            d->scrZ = (f32)scrCenter.z;
+            d->feetZ = feetZ;
+
+            if (aura != NULL) {
+                d->auraType = aura->type;
+                d->coreR = aura->colorStart.x;
+                d->coreG = aura->colorStart.y;
+                d->coreB = aura->colorStart.z;
+                d->altR  = aura->colorAlt[0].x;
+                d->altG  = aura->colorAlt[0].y;
+                d->altB  = aura->colorAlt[0].z;
+                visAlpha = aura->alpha * aura->unk50;
+                d->chargeLevel = activeNow ? (0.50f + aura->level * 0.50f) : aura->level;
+                d->burstAmount = bursting ? ((aura->burst == 1 || BtlCharApi_IsMaxPowerStart(objId)) ? 1.0f : 0.72f) : 0.0f;
+            } else {
+                /* Fighter is charging below 50% Ki (or no passive aura): read official palette directly from gData */
+                aType = BtlCharApi_GetAuraType(objId);
+                d->auraType = aType;
+                if ((u32)(aType - 8) < 3) {
+                    s32 alt = (aType == 9) ? 2 : (aType == 10) ? 3 : 0;
+                    d->coreR = gData->colorB[alt][0].x * (1.0f / 255.0f);
+                    d->coreG = gData->colorB[alt][0].y * (1.0f / 255.0f);
+                    d->coreB = gData->colorB[alt][0].z * (1.0f / 255.0f);
+                    d->altR  = gData->colorB[alt][1].x * (1.0f / 255.0f);
+                    d->altG  = gData->colorB[alt][1].y * (1.0f / 255.0f);
+                    d->altB  = gData->colorB[alt][1].z * (1.0f / 255.0f);
+                } else {
+                    s32 idx = (aType >= 0 && aType < 9) ? aType : 0;
+                    d->coreR = gData->color[idx][0].x * (1.0f / 255.0f);
+                    d->coreG = gData->color[idx][0].y * (1.0f / 255.0f);
+                    d->coreB = gData->color[idx][0].z * (1.0f / 255.0f);
+                    d->altR  = gData->color[idx][1].x * (1.0f / 255.0f);
+                    d->altG  = gData->color[idx][1].y * (1.0f / 255.0f);
+                    d->altB  = gData->color[idx][1].z * (1.0f / 255.0f);
+                }
+                visAlpha = 0.96f;
+                d->chargeLevel = 0.72f;
+                d->burstAmount = bursting ? 1.0f : 0.0f;
+            }
+            if (activeNow && visAlpha < 0.92f) {
+                visAlpha = 0.92f;
+            }
+            if (visAlpha > 1.0f) {
+                visAlpha = 1.0f;
+            }
+            d->alpha = visAlpha * alpha;
+            if (d->chargeLevel > 1.0f) {
+                d->chargeLevel = 1.0f;
+            }
+
+            /* Orthonormal 3D camera basis from world2view2; align camUp sign with worldUp */
+            d->camRight[0] = gBtlCamView->world2view2.m[0][0];
+            d->camRight[1] = gBtlCamView->world2view2.m[1][0];
+            d->camRight[2] = gBtlCamView->world2view2.m[2][0];
+            cUx = gBtlCamView->world2view2.m[0][1];
+            cUy = gBtlCamView->world2view2.m[1][1];
+            cUz = gBtlCamView->world2view2.m[2][1];
+            dotU = cUx * upW.x + cUy * upW.y + cUz * upW.z;
+            if (dotU < 0.0f) {
+                cUx = -cUx; cUy = -cUy; cUz = -cUz;
+            }
+            d->camUp[0]   = cUx;
+            d->camUp[1]   = cUy;
+            d->camUp[2]   = cUz;
+            d->camFwd[0]  = gBtlCamView->world2view2.m[0][2];
+            d->camFwd[1]  = gBtlCamView->world2view2.m[1][2];
+            d->camFwd[2]  = gBtlCamView->world2view2.m[2][2];
+            d->worldUp[0] = upW.x;
+            d->worldUp[1] = upW.y;
+            d->worldUp[2] = upW.z;
+
+            order[emitCount] = emitCount;
+            emitCount++;
+        }
+    }
+    Vu0Cur_Pop();
+
+    /* Draw back-to-front (smaller PS2 1/z = farther away first) so near fighter overlaps far fighter cleanly */
+    for (i = 0; i < emitCount; i++) {
+        for (j = i + 1; j < emitCount; j++) {
+            if (descs[order[j]].scrZ < descs[order[i]].scrZ) {
+                s32 tmp = order[i];
+                order[i] = order[j];
+                order[j] = tmp;
+            }
+        }
+    }
+    for (i = 0; i < emitCount; i++) {
+        s32 slot = PortKiFx_PushDesc(&descs[order[i]]);
+        Port_GsMarker(PORT_FX_SPARKING_KI_MASK | (slot & (PORT_KI_RING_SIZE - 1)));
+    }
+}
+#endif
+
 /* Task draw: the flames, unless the fighter is hidden, in a technique or rush sequence, or the aura is hidden or of
    the undrawn variant. At 30% alpha when the fighter is the transparent one in front of the camera. */
 void EftAuraTask_Draw(EftNTask *task) {
@@ -670,152 +906,15 @@ void EftAuraTask_Draw(EftNTask *task) {
     if (aura->flags & 0x20) {
         return;
     }
-    Vu0Cur_Push();
-    Vu0Cur_LoadMtx(&gBtlCamView->world2screen);
 #ifdef PORT
-    if (PortKiFx_GetEnabled()) {
-        s32 viewId = BtlScene_IsSecondView() != 0 ? 1 : 0;
-        s32 charging = EftCharge_IsActive(*objId) != 0;
-        s32 bursting = (aura->burst == 1 || aura->burst == 2);
-        s32 activeNow = charging || bursting;
-        s32 tail = PortKiFx_StepTail(*objId, viewId, activeNow);
-        if (activeNow || tail) {
-            Vec4 feetW, centerW, upW, nodeW, topNodeW, botNodeW;
-            EftNScr scrCenter, scrNode;
-            f32 minX, maxX, minY, maxY, feetZ;
-            f32 upLen;
-            s32 i, validNodes;
-
-            BtlCharApi_GetNodePos(*objId, 0, &feetW);
-            feetW.w = 1.0f;
-            centerW = aura->pos;
-            centerW.w = 1.0f;
-
-            Vu0Cur_ProjectPoint(&scrCenter, &centerW);
-            if (scrCenter.z > 0 && scrCenter.x <= 0xFFF0 && scrCenter.y <= 0xFFF0) {
-                PortKiDesc desc;
-                f32 cx = (f32)scrCenter.x / 16.0f;
-                f32 cy = (f32)scrCenter.y / 16.0f;
-                f32 halfH, halfW, radX, radY, visAlpha;
-                f32 cUx, cUy, cUz, dotU;
-                s32 slot;
-
-                minX = maxX = cx;
-                minY = maxY = cy;
-                feetZ = (f32)scrCenter.z;
-                topNodeW = centerW;
-                botNodeW = feetW;
-                validNodes = 0;
-
-                /* Project all 6 skeleton fade nodes + node 0 + aura->axis to get exact fighter screen bbox */
-                for (i = 0; i < 8; i++) {
-                    if (i == 0) {
-                        nodeW = feetW;
-                    } else if (i == 1) {
-                        nodeW = aura->axis;
-                    } else {
-                        BtlCharApi_GetNodePos(*objId, gData->fadeNode[i - 2], &nodeW);
-                    }
-                    nodeW.w = 1.0f;
-                    Vu0Cur_ProjectPoint(&scrNode, &nodeW);
-                    if (scrNode.z > 0 && scrNode.x <= 0xFFF0 && scrNode.y <= 0xFFF0) {
-                        f32 nx = (f32)scrNode.x / 16.0f;
-                        f32 ny = (f32)scrNode.y / 16.0f;
-                        if (nx < minX) { minX = nx; }
-                        if (nx > maxX) { maxX = nx; }
-                        if (ny < minY) { minY = ny; topNodeW = nodeW; }
-                        if (ny > maxY) { maxY = ny; botNodeW = nodeW; feetZ = (f32)scrNode.z; }
-                        validNodes++;
-                    }
-                }
-
-                upW.x = topNodeW.x - botNodeW.x;
-                upW.y = topNodeW.y - botNodeW.y;
-                upW.z = topNodeW.z - botNodeW.z;
-                upLen = __builtin_sqrtf(upW.x * upW.x + upW.y * upW.y + upW.z * upW.z);
-                if (upLen < 1.0f) {
-                    upW.x = 0.0f; upW.y = 1.0f; upW.z = 0.0f;
-                } else {
-                    upW.x /= upLen; upW.y /= upLen; upW.z /= upLen;
-                }
-
-                cx = (minX + maxX) * 0.5f;
-                cy = (minY + maxY) * 0.5f;
-                halfH = (maxY - minY) * 0.5f;
-                halfW = (maxX - minX) * 0.5f;
-                if (halfH < 36.0f) { halfH = 36.0f; }
-                /* Pass V5 baseline radii; gs_draw.c applies PortKiFx_GetScale() (default 200% = 2x),
-                   aspect compensation, and feet-anchored cy = feetY - ry * 0.85f. */
-                radY = halfH * 1.92f;
-                radX = halfW * 1.75f;
-
-                desc.objId = *objId;
-                desc.viewId = viewId;
-                desc.isCharging = activeNow ? 1 : 0;
-                desc.isBurst = bursting ? 1 : 0;
-                desc.auraType = aura->type;
-                desc.scrCenterX = cx;
-                desc.scrCenterY = cy;
-                desc.scrFeetX = cx;
-                desc.scrFeetY = maxY;
-                desc.scrHeadX = cx;
-                desc.scrHeadY = minY;
-                desc.scrRadX = radX;
-                desc.scrRadY = radY;
-                desc.scrZ = (f32)scrCenter.z;
-                desc.feetZ = feetZ;
-                desc.coreR = aura->colorStart.x;
-                desc.coreG = aura->colorStart.y;
-                desc.coreB = aura->colorStart.z;
-                desc.altR  = aura->colorAlt[0].x;
-                desc.altG  = aura->colorAlt[0].y;
-                desc.altB  = aura->colorAlt[0].z;
-
-                visAlpha = aura->alpha * aura->unk50;
-                if (activeNow && visAlpha < 0.90f) {
-                    visAlpha = 0.90f;
-                }
-                if (visAlpha > 1.0f) {
-                    visAlpha = 1.0f;
-                }
-                desc.alpha = visAlpha * alpha;
-                desc.chargeLevel = charging ? (0.45f + aura->level * 0.55f) : aura->level;
-                if (desc.chargeLevel > 1.0f) {
-                    desc.chargeLevel = 1.0f;
-                }
-                desc.burstAmount = bursting ? (aura->burst == 1 ? 1.0f : 0.72f) : 0.0f;
-
-                /* Orthonormal 3D camera basis from world2view2; align camUp sign with worldUp */
-                desc.camRight[0] = gBtlCamView->world2view2.m[0][0];
-                desc.camRight[1] = gBtlCamView->world2view2.m[1][0];
-                desc.camRight[2] = gBtlCamView->world2view2.m[2][0];
-                cUx = gBtlCamView->world2view2.m[0][1];
-                cUy = gBtlCamView->world2view2.m[1][1];
-                cUz = gBtlCamView->world2view2.m[2][1];
-                dotU = cUx * upW.x + cUy * upW.y + cUz * upW.z;
-                if (dotU < 0.0f) {
-                    cUx = -cUx; cUy = -cUy; cUz = -cUz;
-                }
-                desc.camUp[0]    = cUx;
-                desc.camUp[1]    = cUy;
-                desc.camUp[2]    = cUz;
-                desc.camFwd[0]   = gBtlCamView->world2view2.m[0][2];
-                desc.camFwd[1]   = gBtlCamView->world2view2.m[1][2];
-                desc.camFwd[2]   = gBtlCamView->world2view2.m[2][2];
-                desc.worldUp[0]  = upW.x;
-                desc.worldUp[1]  = upW.y;
-                desc.worldUp[2]  = upW.z;
-
-                slot = PortKiFx_PushDesc(&desc);
-                Port_GsMarker(PORT_FX_SPARKING_KI_MASK | (slot & (PORT_KI_RING_SIZE - 1)));
-                if (activeNow) {
-                    Vu0Cur_Pop();
-                    return;
-                }
-            }
-        }
+    /* While Sparking! ZERO Ki Charge mode replaces active charging (drawn in EftAura_DrawSparkingAll),
+       suppress classic PS2 flames ONLY during active Ki charge/burst. Passive aura stays classic PS2. */
+    if (PortKiFx_GetEnabled() && EftAura_IsSparkingActive(*objId, aura, NULL)) {
+        return;
     }
 #endif
+    Vu0Cur_Push();
+    Vu0Cur_LoadMtx(&gBtlCamView->world2screen);
     EftAura_DrawFlames(aura, *objId, alpha);
     Vu0Cur_Pop();
 }

@@ -165,12 +165,12 @@ void main() {
         return;
     }
 
-    // Relative PS2 1/z Depth Occlusion (handles both close-ups and far shots accurately)
+    // Relative PS2 1/z Depth Occlusion (accurate for both close-up P1 and far-away opponent across 24-bit Z)
     float sceneDepth = texture(depthTex, vUv).r;
-    float fighterDepth = p.feetHead.w;
-    float depthDenom = max(fighterDepth, 0.015);
+    float fighterDepth = max(p.feetHead.z, p.feetHead.w);
+    float depthDenom = max(fighterDepth, 0.0004);
     float relFg = (sceneDepth - fighterDepth) / depthDenom;
-    float vis = 1.0 - smoothstep(0.14, 0.34, relFg);
+    float vis = 1.0 - smoothstep(0.18, 0.45, relFg);
     if (vis <= 0.005) {
         outColor = vec4(baseCol, 1.0);
         return;
@@ -208,15 +208,18 @@ void main() {
 
     // Fighter silhouette mask & crisp rim detection (keeps body/face/hair super readable)
     float auxC = texture(auxTex, vUv).r;
-    float nearDepth = 1.0 - smoothstep(0.18, 0.42, abs(sceneDepth - fighterDepth) / depthDenom);
+    float nearDepth = 1.0 - smoothstep(0.18, 0.45, abs(sceneDepth - fighterDepth) / depthDenom);
     float onFighter = step(0.015, auxC) * nearDepth;
-    vec2 pxStep = vec2(1.0 / (1024.0 * aspectX), 1.0 / 1024.0) * 2.6;
+    float rimScale = clamp(rad.y * 3.8, 0.42, 1.0);
+    vec2 pxStep = vec2(1.0 / (1024.0 * aspectX), 1.0 / 1024.0) * (2.6 * rimScale);
     float auxMax = 0.0;
     float auxMin = 1.0;
     for (int i = 0; i < 8; i++) {
         float ang = float(i) * 0.78539816;
         vec2 sUv = clamp(vUv + vec2(cos(ang), sin(ang)) * pxStep, scMin, scMax);
-        float s = step(0.015, texture(auxTex, sUv).r);
+        float sDepth = texture(depthTex, sUv).r;
+        float sNear = step(abs(sDepth - fighterDepth) / depthDenom, 0.45);
+        float s = step(0.015, texture(auxTex, sUv).r) * sNear;
         auxMax = max(auxMax, s);
         auxMin = min(auxMin, s);
     }
@@ -269,7 +272,7 @@ void main() {
             float n2 = cylNoise(bestP + vec3(0.3, 0.2, -0.3), 3.2, 1.5, t * 14.5) - 0.5;
             vec2 off = vec2(n1, n2) * 0.0085 * heatMask * p.cfg.x;
             vec2 rUv = clamp(vUv + off, scMin, scMax);
-            if ((texture(depthTex, rUv).r - fighterDepth) / depthDenom < 0.16) {
+            if ((texture(depthTex, rUv).r - fighterDepth) / depthDenom < 0.22) {
                 sceneCol = texture(srcTex, rUv).rgb;
             }
         }
@@ -391,11 +394,11 @@ void main() {
         addFx += mix(p.colCore.rgb, vec3(1.0), 0.48) * rays * exp(-bR * 1.05) * burst * 0.68 * (1.0 - onFighter * 0.80);
     }
 
-    // ---- Rapid 3-Wave Ground-Contact Shockwave Rings (relative depth -> zero floating ring in mid-air) ----
+    // ---- Rapid 3-Wave Ground-Contact Shockwave Rings (relative depth -> works far & near, zero mid-air ring) ----
     float feetDepth = p.feetHead.z;
-    float relFloor = abs(sceneDepth - feetDepth) / max(feetDepth, 0.015);
-    float onFloorNearFeet = (1.0 - smoothstep(0.06, 0.22, relFloor)) *
-                            smoothstep(0.02, 0.08, sceneDepth) *
+    float relFloor = abs(sceneDepth - feetDepth) / max(feetDepth, 0.0004);
+    float onFloorNearFeet = (1.0 - smoothstep(0.06, 0.24, relFloor)) *
+                            smoothstep(0.00008, 0.00035, sceneDepth) *
                             (1.0 - onFighter);
     if (onFloorNearFeet > 0.01) {
         float pitchScale = clamp(abs(dot(cF, U)) * 0.85 + 0.20, 0.20, 0.90);

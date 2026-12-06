@@ -892,6 +892,7 @@ static void frame_end(void) {
     /* The present draws its full-screen triangle with the scissor test off (see the end of this function); turn it
        back on for the frame's own draws, or every partial scissor (the split screen's halves, the HUD, the
        fighters' shadows) is ignored and the two views overlap across the whole screen. */
+    int haveAuxCopy = 0;
     glEnable(GL_SCISSOR_TEST);
     for (n = 0; n < gsDrawCount; n++) {
         const GsDraw *d = &gsDraws[n];
@@ -934,6 +935,7 @@ static void frame_end(void) {
             glEnable(GL_SCISSOR_TEST);
             haveScissor = 0;
             cur = -1;
+            if (d->native == 4) { haveAuxCopy = 1; }
             continue;
         }
         if (d->native == 3) {
@@ -988,7 +990,7 @@ static void frame_end(void) {
                 sCurProgram = sKiProg;
                 glUseProgram(sKiProg);
             }
-            set_textures(sKiCopy, 7, sTgDep[d->target], 6, sTgAux[d->target], 6);
+            set_textures(sKiCopy, 7, sTgDep[d->target], 6, haveAuxCopy ? sAuxCopy : sTgAux[d->target], 6);
             set_params(gsKiPasses[d->src].u, sizeof(gsKiPasses[d->src].u));
             haveFu = 0;
             set_scissor(d->scissor);

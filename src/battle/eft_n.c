@@ -8,6 +8,9 @@ extern s32 BtlScene_IsSecondView(void);
 extern s32 BtlCharApi_IsFighter(s32 objId);
 extern s32 BtlCharApi_IsChargingKi(s32 objId);
 extern s32 BtlCharApi_IsMaxPowerStart(s32 objId);
+extern void *BtlChar_FindByObjId(s32 objId);
+extern s32 BtlAct_GetCurrent(void *chr);
+extern s32 BtlAnim_GetId(void *chr);
 extern void Port_GsMarker(s32 effect);
 #endif
 
@@ -646,11 +649,18 @@ void EftAuraTask_Reset(EftNTask *task) {
 }
 
 #ifdef PORT
-/* Presentation-only check: 1 while fighter objId is actively charging Ki or doing a MAX Power burst.
-   Leaves passive/idle full-Ki aura 100% untouched. Works even at 0..49% Ki when gPool->tasks[objId] is NULL. */
+/* Presentation-only check: 1 across the COMPLETE Ki charge sequence:
+   - Action 0x37 (BtlAct_ChargeHandler): anim 0x34 start -> anim 0x35 continuous loop -> anim 0x36 MAX Power burst roar
+   - Flag 0xC (BtlCharApi_IsChargingKi), Flag 0xD (BtlCharApi_IsMaxPowerStart)
+   - EftCharge_IsActive (fxBit 7: Ki charge, power-up intros & Blast 1 charges)
+   - aura->burst == 1 or 2 (peak burst)
+   Leaves passive/idle full-Ki aura (including idle MAX Power mode after 0x36 ends) 100% untouched. */
 static s32 EftAura_IsSparkingActive(s32 objId, EftAuraWork *aura, s32 *outBursting) {
-    s32 charging = (BtlCharApi_IsChargingKi(objId) != 0) || (EftCharge_IsActive(objId) != 0);
-    s32 maxStart = BtlCharApi_IsMaxPowerStart(objId) != 0;
+    void *chr = BtlChar_FindByObjId(objId);
+    s32 inChargeAct = (chr != NULL && BtlAct_GetCurrent(chr) == 0x37) ? 1 : 0;
+    s32 inMaxRoar = (inChargeAct && BtlAnim_GetId(chr) == 0x36) ? 1 : 0;
+    s32 charging = inChargeAct || (BtlCharApi_IsChargingKi(objId) != 0) || (EftCharge_IsActive(objId) != 0);
+    s32 maxStart = (BtlCharApi_IsMaxPowerStart(objId) != 0) || inMaxRoar;
     s32 auraBurst = (aura != NULL && (aura->burst == 1 || aura->burst == 2)) ? 1 : 0;
     s32 bursting = maxStart || auraBurst;
     if (outBursting != NULL) {

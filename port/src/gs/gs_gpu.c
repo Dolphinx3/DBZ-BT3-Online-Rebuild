@@ -975,7 +975,7 @@ static int aux_region(uint32_t k, int *rx, int *ry, int *rw, int *rh) {
     if (whole < 0) { whole = getenv("BT3_AUX_COPY_WHOLE") != NULL; }
     for (i = k + 1; !whole && i < gsDrawCount && gsDraws[i].native != 4; i++) {
         const GsDraw *d = &gsDraws[i];
-        if (d->native == 3 || d->native == 1 || d->native == 2) {
+        if (d->native == 3 || d->native == 1 || d->native == 2 || d->native == 7) {
             if (d->scissor[0] < x0) { x0 = d->scissor[0]; }
             if (d->scissor[1] < y0) { y0 = d->scissor[1]; }
             if (d->scissor[0] + d->scissor[2] > x1) { x1 = d->scissor[0] + d->scissor[2]; }
@@ -1344,6 +1344,7 @@ static void vk_frame_end(void) {
     if (aux_plan_on()) {
         aux_plan();
     }
+    int haveAuxCopy = 0;
     for (n = 0; n < gsDrawCount; n++) {
         const GsDraw *d = &gsDraws[n];
         SDL_GPUBufferBinding vb;
@@ -1427,6 +1428,7 @@ static void vk_frame_end(void) {
                 }
             }
             SDL_EndGPUCopyPass(cp);
+            haveAuxCopy = 1;
             continue;
         }
         if (d->native == 3) { /* a table pass: both attachments, no depth; reads the depth texture or the alpha copy */
@@ -1518,7 +1520,7 @@ static void vk_frame_end(void) {
                     fs[0].sampler = sSamplers[7]; /* linear, clamp */
                     fs[1].texture = sTgDep[d->target];
                     fs[1].sampler = sSamplers[6]; /* nearest, clamp */
-                    fs[2].texture = sTgAux[d->target];
+                    fs[2].texture = haveAuxCopy ? sAuxCopy : sTgAux[d->target]; /* fighter object-ID map preserved before ObjGlow_Draw */
                     fs[2].sampler = sSamplers[6]; /* nearest, clamp */
                     SDL_BindGPUFragmentSamplers(pass, 0, fs, 3);
                     SDL_PushGPUFragmentUniformData(cmd, 0, gsKiPasses[d->src].u, sizeof(gsKiPasses[d->src].u));

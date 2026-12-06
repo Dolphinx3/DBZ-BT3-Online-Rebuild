@@ -2372,8 +2372,19 @@ typedef struct KiAnimState {
     uint32_t startMs;
     uint32_t stopMs;
     uint32_t lastSeenMs;
+    uint32_t lastPhaseMs;
+    float phase;   /* monotonic upward flame scroll (zero phase jumps when charge/burst changes) */
+    float ageSec;  /* monotonic seconds since charge began */
 } KiAnimState;
 static KiAnimState sKiAnim[8];
+
+typedef struct KiSubTime {
+    uint32_t baseMs;
+    float basePhase;
+    float baseAge;
+    float speed;
+} KiSubTime;
+static KiSubTime sKiSub[GS_KI_MAX];
 
 static float ki_clampf(float v, float lo, float hi) {
     return v < lo ? lo : v > hi ? hi : v;
@@ -2485,13 +2496,17 @@ static void sparking_ki_palette(float cr, float cg, float cb, float ar, float ag
 
 static void sparking_ki_refresh_time(void) {
     int k;
-    float timeSec;
+    uint32_t nowMs;
     if (gsKiPassCount <= 0) {
         return;
     }
-    timeSec = (float)((double)((uint32_t)SDL_GetTicks() % 3600000u) * 0.001);
+    nowMs = (uint32_t)SDL_GetTicks();
     for (k = 0; k < gsKiPassCount && k < GS_KI_MAX; k++) {
-        gsKiPasses[k].u[20] = timeSec;
+        float subDt = (float)(nowMs - sKiSub[k].baseMs) * 0.001f;
+        if (subDt < 0.0f) { subDt = 0.0f; }
+        if (subDt > 0.10f) { subDt = 0.10f; }
+        gsKiPasses[k].u[20] = sKiSub[k].basePhase + subDt * sKiSub[k].speed;
+        gsKiPasses[k].u[35] = sKiSub[k].baseAge + subDt;
     }
 }
 
@@ -2503,7 +2518,7 @@ static void sparking_ki_add(int slot) {
     uint64_t sc = gGs.scissor[0];
     uint32_t nowMs;
     int tg, sx0, sy0, sx1, sy1, fid;
-    float ox, oy, cx, cy, fx, fy, rx, ry, zNorm, feetZNorm, aspectX, timeSec;
+    float ox, oy, cx, cy, fx, fy, rx, ry, zNorm, feetZNorm, aspectX, riseSpeed, curSpeed;
     float ignScale = 1.0f, ignAlpha = 1.0f, ignWave = 1.0f;
     float core[3], edge[3], spark[3];
     float *u;
@@ -2520,32 +2535,55 @@ static void sparking_ki_add(int slot) {
     nowMs = (uint32_t)SDL_GetTicks();
     fid = desc.objId & 7;
     an = &sKiAnim[fid];
+    riseSpeed = 13.5f + ki_clampf(desc.chargeLevel, 0.0f, 1.0f) * 8.5f + ki_clampf(desc.burstAmount, 0.0f, 1.0f) * 7.0f;
+    curSpeed = riseSpeed;
     if (desc.isCharging) {
-        /* If fighter wasn't charging (or >250ms gap), start fresh exponential ignition! */
-        if (!an->active || (nowMs - an->lastSeenMs) > 250u) {
+        /* If fighter wasn't charging (or >300ms gap), start fresh exponential ignition & monotonic phase */
+        if (!an->active || (nowMs - an->lastSeenMs) > 300u) {
             an->active = 1;
             an->startMs = nowMs;
+            an->lastPhaseMs = nowMs;
+            an->phase = 0.0f;
+            an->ageSec = 0.0f;
+        } else {
+            float dt = (float)(nowMs - an->lastPhaseMs) * 0.001f;
+            if (dt > 0.10f) { dt = 0.10f; }
+            if (dt > 0.0f) {
+                an->phase += dt * riseSpeed;
+                an->ageSec += dt;
+                an->lastPhaseMs = nowMs;
+            }
         }
         an->lastSeenMs = nowMs;
         {
-            float age = (float)(nowMs - an->startMs) * 0.001f;
+            float age = an->ageSec + 0.016f;
             float dPeak = age - 0.11f;
             ignAlpha = ki_clampf(1.0f - expf(-9.5f * age), 0.0f, 1.0f);
             ignScale = 0.24f + 0.76f * (1.0f - expf(-8.4f * age)) + 0.14f * expf(-42.0f * dPeak * dPeak);
-            ignWave  = ki_clampf(age / 0.24f, 0.0f, 1.0f);
+            ignWave  = ki_clampf(age / 0.26f, 0.0f, 1.0f);
         }
     } else {
-        /* Smooth exponential release dissipation after letting go of Ki Charge */
+        /* Smooth exponential release dissipation while flames keep rising upward */
+        curSpeed = riseSpeed * 0.78f;
         if (an->active) {
             an->active = 0;
             an->stopMs = nowMs;
+            an->lastPhaseMs = nowMs;
+        } else {
+            float dt = (float)(nowMs - an->lastPhaseMs) * 0.001f;
+            if (dt > 0.10f) { dt = 0.10f; }
+            if (dt > 0.0f) {
+                an->phase += dt * curSpeed;
+                an->ageSec += dt;
+                an->lastPhaseMs = nowMs;
+            }
         }
         {
             float relAge = (float)(nowMs - an->stopMs) * 0.001f;
-            ignAlpha = expf(-11.0f * relAge);
-            ignScale = 1.0f - 0.22f * ki_clampf(relAge / 0.24f, 0.0f, 1.0f);
+            ignAlpha = expf(-8.2f * relAge);
+            ignScale = 1.0f - 0.16f * ki_clampf(relAge / 0.42f, 0.0f, 1.0f);
             ignWave  = 1.0f;
-            if (ignAlpha < 0.015f) {
+            if (ignAlpha < 0.012f) {
                 return;
             }
         }
@@ -2583,7 +2621,6 @@ static void sparking_ki_add(int slot) {
         zNorm     = ki_clampf(desc.scrZ  / zmax, 0.0f, 1.0f);
         feetZNorm = ki_clampf(desc.feetZ / zmax, 0.0f, 1.0f);
     }
-    timeSec = (float)((double)(nowMs % 3600000u) * 0.001);
 
     sx0 = (int)(sc & 0x7FF);
     sy0 = (int)((sc >> 32) & 0x7FF);
@@ -2594,13 +2631,17 @@ static void sparking_ki_add(int slot) {
     }
 
     u = gsKiPasses[gsKiPassCount].u;
+    sKiSub[gsKiPassCount].baseMs    = nowMs;
+    sKiSub[gsKiPassCount].basePhase = an->phase;
+    sKiSub[gsKiPassCount].baseAge   = an->ageSec;
+    sKiSub[gsKiPassCount].speed     = curSpeed;
     u[0]  = cx;      u[1]  = cy;      u[2]  = rx;        u[3]  = ry;
     u[4]  = fx;      u[5]  = fy;      u[6]  = feetZNorm; u[7]  = zNorm;
     u[8]  = core[0]; u[9]  = core[1]; u[10] = core[2];   u[11] = desc.alpha * ignAlpha;
     u[12] = edge[0]; u[13] = edge[1]; u[14] = edge[2];   u[15] = ignScale;
     u[16] = spark[0];u[17] = spark[1];u[18] = spark[2];
     u[19] = (desc.chargeLevel > 0.5f || desc.burstAmount > 0.1f) ? 1.15f : 0.80f;
-    u[20] = timeSec;
+    u[20] = an->phase;
     u[21] = desc.chargeLevel;
     u[22] = desc.burstAmount;
     u[23] = (float)PortKiFx_GetIntensity() / 100.0f;
@@ -2612,7 +2653,7 @@ static void sparking_ki_add(int slot) {
     u[29] = (float)sy0 / (float)GS_H;
     u[30] = (float)sx1 / (float)GS_W;
     u[31] = (float)sy1 / (float)GS_H;
-    u[32] = desc.camRight[0]; u[33] = desc.camRight[1]; u[34] = desc.camRight[2]; u[35] = 0.0f;
+    u[32] = desc.camRight[0]; u[33] = desc.camRight[1]; u[34] = desc.camRight[2]; u[35] = an->ageSec;
     u[36] = desc.camUp[0];    u[37] = desc.camUp[1];    u[38] = desc.camUp[2];    u[39] = 0.0f;
     u[40] = desc.camFwd[0];   u[41] = desc.camFwd[1];   u[42] = desc.camFwd[2];   u[43] = 0.0f;
     u[44] = desc.worldUp[0];  u[45] = desc.worldUp[1];  u[46] = desc.worldUp[2];  u[47] = 1.0f;

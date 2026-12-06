@@ -19,10 +19,10 @@ layout(set = 3, binding = 0) uniform Params {
     vec4 colCore;    // rgb: Sparking! ZERO primary aura colour, a: overall alpha (with exponential ignition)
     vec4 colEdge;    // rgb: Sparking! ZERO high-contrast deep outer colour, a: ignScale (0.22..1.10)
     vec4 colSpark;   // rgb: Sparking! ZERO spark & lightning colour, a: spark/electric weight
-    vec4 state;      // x: host timeSec, y: chargeLevel (0..1), z: burstAmount (0..1), w: user intensity
+    vec4 state;      // x: monotonic scrollY phase, y: chargeLevel (0..1), z: burstAmount (0..1), w: user intensity
     vec4 cfg;        // x: distortStrength, y: lightningStrength, z: aspectX, w: ignWave (0..1)
     vec4 scissorUv;  // xy: min scissor UV, zw: max scissor UV (split-screen safe clamp)
-    vec4 camRight;   // xyz: world-space camera right vector
+    vec4 camRight;   // xyz: world-space camera right vector, w: monotonic ageSec since charge start
     vec4 camUp;      // xyz: world-space camera up vector (aligned with worldUp)
     vec4 camFwd;     // xyz: world-space camera forward vector
     vec4 worldUp;    // xyz: fighter world-space up axis (head - feet)
@@ -107,9 +107,8 @@ float auraSpineR(float yNorm) {
     return (0.28 + 0.56 * base) * flare * mix(0.12, 1.0, taper);
 }
 
-float evalSparkingFlame3D(vec3 P, float t, float riseSpeed) {
+float evalSparkingFlame3D(vec3 P, float scrollY, float t) {
     float rXZ = length(P.xz);
-    float scrollY = t * riseSpeed;
     float roar = 1.0 + 0.048 * sin(t * 44.0) + 0.026 * sin(t * 71.0);
     float topH = crownHeight(P.xz, rXZ, scrollY, t) * roar;
     float yNorm = P.y < 0.0 ? P.y : (P.y / max(topH, 0.46));
@@ -153,7 +152,8 @@ void main() {
     vec2 center = p.centerRad.xy;
     vec2 rad = max(p.centerRad.zw, vec2(0.012, 0.020));
     float aspectX = max(p.cfg.z, 0.35);
-    float t = p.state.x;
+    float scrollY = p.state.x;
+    float t = p.camRight.w;
     float charge = clamp(p.state.y, 0.0, 1.0);
     float burst = clamp(p.state.z, 0.0, 1.0);
     float intensity = p.state.w;
@@ -206,10 +206,12 @@ void main() {
     vec2 scMin = p.scissorUv.xy + vec2(0.0005);
     vec2 scMax = max(scMin, p.scissorUv.zw - vec2(0.0005));
 
-    // Fighter silhouette mask & crisp rim detection (keeps body/face/hair super readable)
-    float auxC = texture(auxTex, vUv).r;
-    float nearDepth = 1.0 - smoothstep(0.18, 0.45, abs(sceneDepth - fighterDepth) / depthDenom);
-    float onFighter = step(0.015, auxC) * nearDepth;
+    // Fighter silhouette mask from preserved sAuxCopy (see outline.frag):
+    // BT3 encodes pixel object IDs 0..255 in auxTex.r: id == 255 (0xFF) is stage/sky ("nothing");
+    // id < 255 (0..243 opaque fighter parts, 244..254 see-through fighter) is a character pixel!
+    int auxId = int(texture(auxTex, vUv).r * 255.0 + 0.5);
+    float nearDepth = 1.0 - smoothstep(0.18, 0.48, abs(sceneDepth - fighterDepth) / depthDenom);
+    float onFighter = (auxId < 255 ? 1.0 : 0.0) * nearDepth;
     float rimScale = clamp(rad.y * 3.8, 0.42, 1.0);
     vec2 pxStep = vec2(1.0 / (1024.0 * aspectX), 1.0 / 1024.0) * (2.6 * rimScale);
     float auxMax = 0.0;
@@ -218,14 +220,16 @@ void main() {
         float ang = float(i) * 0.78539816;
         vec2 sUv = clamp(vUv + vec2(cos(ang), sin(ang)) * pxStep, scMin, scMax);
         float sDepth = texture(depthTex, sUv).r;
-        float sNear = step(abs(sDepth - fighterDepth) / depthDenom, 0.45);
-        float s = step(0.015, texture(auxTex, sUv).r) * sNear;
+        float sNear = step(abs(sDepth - fighterDepth) / depthDenom, 0.48);
+        int sId = int(texture(auxTex, sUv).r * 255.0 + 0.5);
+        float s = (sId < 255 ? 1.0 : 0.0) * sNear;
         auxMax = max(auxMax, s);
         auxMin = min(auxMin, s);
     }
     float innerRim = onFighter * (1.0 - auxMin);
     float outerRim = (1.0 - onFighter) * auxMax;
-    float bodyCut = mix(1.0, 0.10, onFighter * (1.0 - innerRim));
+    // Background aura stays BEHIND the fighter silhouette; only a light translucent front veil crosses the body
+    float bgCut = 1.0 - onFighter;
 
     // Smart inner core tint: blazing golden-yellow core for Crimson/SSJ4 (red core + yellow spark)
     float warmYellowSpark = smoothstep(0.75, 0.92, p.colSpark.r) *
@@ -245,9 +249,7 @@ void main() {
         float sDisc = sqrt(disc);
         float tNear = (-B - sDisc) / A;
         float tFar  = (-B + sDisc) / A;
-        float riseSpeed = 13.5 + charge * 8.5 + burst * 7.0;
-
-        // 10-step uniform smooth 3D raymarch (zero per-pixel random noise -> razor-clean anime cel edges)
+        // 10-step uniform smooth 3D raymarch using monotonic scrollY phase (zero jumps as Ki level rises)
         float maxD = 0.0;
         float sumD = 0.0;
         float wSum = 0.0001;
@@ -255,7 +257,7 @@ void main() {
         for (int s = 0; s < 10; s++) {
             float frac = (float(s) + 0.5) / 10.0;
             vec3 P = ro + rd * mix(tNear, tFar, frac);
-            float d = evalSparkingFlame3D(P, t, riseSpeed);
+            float d = evalSparkingFlame3D(P, scrollY, t);
             maxD = smax(maxD, d, 0.048);
             float w = d * d * d;
             bestP += P * w;
@@ -265,47 +267,60 @@ void main() {
         bestP = wSum > 0.0002 ? (bestP / wSum) : (ro + rd * ((tNear + tFar) * 0.5));
         float dVol = max(maxD * 0.92, sumD * 0.19);
 
-        // High-speed boiling flame heat-wave air refraction
-        if (p.cfg.x > 0.01 && dVol > 0.06) {
-            float heatMask = smoothstep(0.06, 0.34, dVol) * vis * (1.0 - onFighter * 0.85);
-            float n1 = cylNoise(bestP, 3.2, 1.5, t * 14.5) - 0.5;
-            float n2 = cylNoise(bestP + vec3(0.3, 0.2, -0.3), 3.2, 1.5, t * 14.5) - 0.5;
-            vec2 off = vec2(n1, n2) * 0.0085 * heatMask * p.cfg.x;
+        // High-speed boiling flame heat-wave air refraction (never blurs fighter body itself)
+        if (p.cfg.x > 0.01 && dVol > 0.06 && onFighter < 0.5) {
+            float heatMask = smoothstep(0.06, 0.34, dVol) * vis;
+            float n1 = cylNoise(bestP, 3.2, 1.5, scrollY * 0.72) - 0.5;
+            float n2 = cylNoise(bestP + vec3(0.3, 0.2, -0.3), 3.2, 1.5, scrollY * 0.72) - 0.5;
+            vec2 off = vec2(n1, n2) * 0.0075 * heatMask * p.cfg.x;
             vec2 rUv = clamp(vUv + off, scMin, scMax);
             if ((texture(depthTex, rUv).r - fighterDepth) / depthDenom < 0.22) {
                 sceneCol = texture(srcTex, rUv).rgb;
             }
         }
 
-        // ---- Crisp 3-Band High-Contrast Sparking! ZERO Anime Cel Flames ----
+        // ---- Translucent 3-Band High-Contrast Sparking! ZERO Anime Cel Flames ----
         float bandOuter = smoothstep(0.16, 0.19, dVol);
         float bandMid   = smoothstep(0.37, 0.41, dVol);
-        float coreTongue = cylNoise(bestP, 7.2, 0.72, t * riseSpeed * 1.25);
+        float coreTongue = cylNoise(bestP, 7.2, 0.72, scrollY * 1.25);
         float coreField = dVol * (1.04 - 0.52 * smoothstep(-0.58, 0.78, bestP.y)) + (coreTongue - 0.48) * 0.34;
         float bandCore  = smoothstep(0.71, 0.76, coreField) * bandMid;
 
         // Sharper vertical dark-ink brushstroke crevices slashing upward between spikes
-        float streakA = 1.0 - abs(cylNoise(bestP, 7.6, 0.56, t * riseSpeed * 1.18) * 2.0 - 1.0);
-        float streakB = 1.0 - abs(cylNoise(bestP, 13.8, 0.82, t * riseSpeed * 1.48) * 2.0 - 1.0);
+        float streakA = 1.0 - abs(cylNoise(bestP, 7.6, 0.56, scrollY * 1.18) * 2.0 - 1.0);
+        float streakB = 1.0 - abs(cylNoise(bestP, 13.8, 0.82, scrollY * 1.48) * 2.0 - 1.0);
         float inkRim  = smoothstep(0.32, 0.35, dVol) * (1.0 - smoothstep(0.38, 0.41, dVol));
         float inkSlash = bandMid * (1.0 - bandCore * 0.88) * smoothstep(0.73, 0.85, streakA * 0.65 + streakB * 0.45);
         float celInk = clamp(inkRim * 0.82 + inkSlash * mix(0.56, 0.76, isDarkInk), 0.0, 1.0);
 
         vec3 celCol = p.colEdge.rgb;
         celCol = mix(celCol, p.colCore.rgb, bandMid);
-        celCol = mix(celCol, colInner, bandCore * mix(0.92, 0.88, isDarkInk));
+        celCol = mix(celCol, colInner, bandCore * mix(0.88, 0.84, isDarkInk));
         celCol = mix(celCol, p.colEdge.rgb * mix(0.24, 0.04, isDarkInk), celInk * mix(0.74, 0.90, isDarkInk));
 
-        // Tight silhouette glow hugging only the jagged fire contour (suppressed on dark-ink edges)
-        float outerHalo = smoothstep(0.05, 0.18, dVol) * (1.0 - bandOuter) * mix(0.32, 0.06, isDarkInk) * bodyCut;
+        // Authentic luminous translucency: crisp dark outer edge (~0.66), translucent vivid mid (~0.46),
+        // glowing translucent core (~0.50) so stage AND overlapping characters remain readable!
+        float bandOpacity = mix(mix(0.66, 0.78, isDarkInk), mix(0.46, 0.54, isDarkInk), bandMid);
+        bandOpacity = mix(bandOpacity, mix(0.52, 0.56, isDarkInk), bandCore);
+        bandOpacity = max(bandOpacity, celInk * mix(0.58, 0.78, isDarkInk));
+
+        // Behind/around fighter: translucent fiery barrier; on fighter: completely clear + delicate wispy front Ki veil
+        float outerHalo = smoothstep(0.05, 0.18, dVol) * (1.0 - bandOuter) * mix(0.26, 0.05, isDarkInk) * bgCut;
         addFx += mix(p.colEdge.rgb, p.colCore.rgb, 0.42) * outerHalo;
 
-        float flameAlpha = bandOuter * 0.93 * bodyCut * alphaIn * vis;
+        float flameAlpha = bandOuter * bandOpacity * bgCut * alphaIn * vis;
         sceneCol = mix(sceneCol, celCol, flameAlpha);
 
+        // Delicate translucent front energy wisps crossing over fighter so they sit *inside* 3D Ki yet stay crystal clear
+        if (onFighter > 0.5 && bandOuter > 0.05) {
+            float frontWisp = pow(max(0.0, streakA * 0.65 + streakB * 0.35), 3.6);
+            float veilA = (0.045 + frontWisp * 0.13) * bandOuter * alphaIn * vis;
+            sceneCol = mix(sceneCol, mix(p.colCore.rgb, colInner, frontWisp * 0.55), veilA);
+        }
+
         float flicker = 0.94 + 0.12 * sin(t * 52.0);
-        float bloomMul = mix(1.0, 0.25, isDarkInk) * flicker;
-        addFx += (p.colCore.rgb * bandMid * 0.19 * bloomMul + colInner * bandCore * 0.50 * bloomMul) * bodyCut;
+        float bloomMul = mix(1.0, 0.22, isDarkInk) * flicker;
+        addFx += (p.colCore.rgb * bandMid * 0.17 * bloomMul + colInner * bandCore * 0.32 * bloomMul) * bgCut;
 
         // ---- Supersonic Ultra-Thin Updraft Anime Energy Speed-Lines ----
         vec3 Pw = ro + rd * mix(tNear, tFar, 0.22);
@@ -414,9 +429,9 @@ void main() {
                   p.colEdge.rgb * exp(-gDist * gDist * 2.5) * 0.36) * onFloorNearFeet;
     }
 
-    // ---- Crisp Incandescent Fighter Silhouette Rim ----
-    vec3 rimCol = mix(p.colCore.rgb, colInner, 0.52);
-    addFx += rimCol * (innerRim * 1.05 + outerRim * 0.68);
+    // ---- Crisp Incandescent Fighter Silhouette Rim (subtle & clean on both P1 and distant P2) ----
+    vec3 rimCol = mix(p.colCore.rgb, colInner, 0.50);
+    addFx += rimCol * (innerRim * 0.72 + outerRim * 0.52);
 
     vec3 finalCol = sceneCol + addFx * intensity * alphaIn * vis;
     finalCol = finalCol / (1.0 + max(vec3(0.0), finalCol - 0.94) * 0.40);

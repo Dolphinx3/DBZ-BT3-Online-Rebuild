@@ -106,7 +106,7 @@ void PortKiFx_SetScale(int pct) {
 int PortKiFx_StepTail(int objId, int viewId, int activeNow) {
     int slot = (objId & 7) | ((viewId & 1) << 3);
     if (activeNow) {
-        sTailFrames[slot] = 8; /* ~0.26s smooth dissipation after releasing Ki charge */
+        sTailFrames[slot] = 14; /* ~0.46s smooth exponential dissipation after releasing Ki charge */
         return 0;
     }
     if (sTailFrames[slot] > 0) {

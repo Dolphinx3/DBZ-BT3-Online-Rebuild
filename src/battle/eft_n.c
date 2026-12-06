@@ -3,7 +3,6 @@
 #include "sys/gfx_ot.h"
 #ifdef PORT
 #include "port_ki_fx.h"
-extern s32 EftCharge_IsActive(s32 objId);
 extern s32 BtlScene_IsSecondView(void);
 extern s32 BtlCharApi_IsFighter(s32 objId);
 extern s32 BtlCharApi_IsChargingKi(s32 objId);
@@ -649,20 +648,20 @@ void EftAuraTask_Reset(EftNTask *task) {
 }
 
 #ifdef PORT
-/* Presentation-only check: 1 across the COMPLETE Ki charge sequence:
-   - Action 0x37 (BtlAct_ChargeHandler): anim 0x34 start -> anim 0x35 continuous loop -> anim 0x36 MAX Power burst roar
-   - Flag 0xC (BtlCharApi_IsChargingKi), Flag 0xD (BtlCharApi_IsMaxPowerStart)
-   - EftCharge_IsActive (fxBit 7: Ki charge, power-up intros & Blast 1 charges)
-   - aura->burst == 1 or 2 (peak burst)
-   Leaves passive/idle full-Ki aura (including idle MAX Power mode after 0x36 ends) 100% untouched. */
-static s32 EftAura_IsSparkingActive(s32 objId, EftAuraWork *aura, s32 *outBursting) {
+/* Presentation-only check: 1 strictly while the fighter is actively raising Ki / MAX Power in
+   BtlAct_ChargeHandler (action 0x37):
+   - Flag 0xC (BtlCharApi_IsChargingKi): set ONLY inside case 0x35 on the exact frames that call
+     BtlMember_AddKi / BtlMember_AddMaxPower.
+   - Flag 0xD (BtlCharApi_IsMaxPowerStart) & anim 0x36: the MAX Power completion roar immediately
+     following case 0x35 when the gauge fills.
+   Excludes the pre-charge anticipation crouch (anim 0x34), the 0x34->0x35 handoff frame before Ki
+   rises, scripted/intro fxBit 7 poses (Action01/02 via EftCharge_IsActive), standalone aura->burst
+   states, and passive/idle auras (including idle MAX Power mode after anim 0x36 ends). */
+static s32 EftAura_IsSparkingActive(s32 objId, s32 *outBursting) {
     void *chr = BtlChar_FindByObjId(objId);
-    s32 inChargeAct = (chr != NULL && BtlAct_GetCurrent(chr) == 0x37) ? 1 : 0;
-    s32 inMaxRoar = (inChargeAct && BtlAnim_GetId(chr) == 0x36) ? 1 : 0;
-    s32 charging = inChargeAct || (BtlCharApi_IsChargingKi(objId) != 0) || (EftCharge_IsActive(objId) != 0);
-    s32 maxStart = (BtlCharApi_IsMaxPowerStart(objId) != 0) || inMaxRoar;
-    s32 auraBurst = (aura != NULL && (aura->burst == 1 || aura->burst == 2)) ? 1 : 0;
-    s32 bursting = maxStart || auraBurst;
+    s32 inMaxRoar = (chr != NULL && BtlAct_GetCurrent(chr) == 0x37 && BtlAnim_GetId(chr) == 0x36) ? 1 : 0;
+    s32 charging = (BtlCharApi_IsChargingKi(objId) != 0) ? 1 : 0;
+    s32 bursting = (inMaxRoar || (BtlCharApi_IsMaxPowerStart(objId) != 0)) ? 1 : 0;
     if (outBursting != NULL) {
         *outBursting = bursting;
     }
@@ -710,7 +709,7 @@ void EftAura_DrawSparkingAll(void) {
         if (t != NULL && (((EftAuraWork *)t->work)->flags & 1)) {
             aura = (EftAuraWork *)t->work;
         }
-        activeNow = EftAura_IsSparkingActive(objId, aura, &bursting);
+        activeNow = EftAura_IsSparkingActive(objId, &bursting);
         tail = PortKiFx_StepTail(objId, viewId, activeNow);
         if (!activeNow && !tail) {
             continue;
@@ -919,7 +918,7 @@ void EftAuraTask_Draw(EftNTask *task) {
 #ifdef PORT
     /* While Sparking! ZERO Ki Charge mode replaces active charging (drawn in EftAura_DrawSparkingAll),
        suppress classic PS2 flames ONLY during active Ki charge/burst. Passive aura stays classic PS2. */
-    if (PortKiFx_GetEnabled() && EftAura_IsSparkingActive(*objId, aura, NULL)) {
+    if (PortKiFx_GetEnabled() && EftAura_IsSparkingActive(*objId, NULL)) {
         return;
     }
 #endif
